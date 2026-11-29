@@ -1,6 +1,6 @@
 import { bookingTimeOptions } from './booking-slots.js?v=category-booking-hours';
 import { isHourlyBooking } from './booking-pricing.js';
-import { renderListResources } from './merchant-list-resources.js?v=pr-roster';
+import { renderListResources } from './merchant-list-resources.js?v=pr-archived-roster';
 import { decorTypes, floorGeometry, legacyFloor, sampleTableFloor, starterTemplateFloor, templatePositions } from './floor-design.js?v=floor-template-41';
 
 function node(tag, text = '') {
@@ -81,9 +81,7 @@ export function renderMerchantSettings(container, { categoryContainer, categorie
         categorySelect.value = categoryCode;
         categorySelect.dispatchEvent(new Event('change'));
         const resourceSelect = replacement.querySelector(section === 'resources' ? '[data-list-resource]' : '[data-floor-item]');
-        const savedOption = [...resourceSelect.options].find(option =>
-          selectedCode ? option.value === selectedCode :
-            rpc === 'save_merchant_list_resource' && option.value && option.text === args.p_name);
+        const savedOption = selectedCode && [...resourceSelect.options].find(option => option.value === selectedCode);
         if (savedOption) {
           resourceSelect.value = savedOption.value;
           resourceSelect.dispatchEvent(new Event('change'));
@@ -94,6 +92,7 @@ export function renderMerchantSettings(container, { categoryContainer, categorie
       if (freshMessage) {
         freshMessage.textContent = ({
           archive_merchant_list_resource: 'ลบออกจากหน้าจองแล้ว',
+          delete_archived_staff_resource: 'ลบข้อมูลพนักงานแล้ว',
           save_merchant_category: args.p_visible ? 'บันทึกแล้ว · แสดงบนหน้าจอง' : 'บันทึกแล้ว · ซ่อนจากหน้าจอง'
         })[rpc] || 'บันทึกแล้ว';
       }
@@ -102,6 +101,10 @@ export function renderMerchantSettings(container, { categoryContainer, categorie
       feedback.textContent = error?.message === 'CATEGORY_TEMPLATE_HAS_BOOKINGS'
         ? 'หมวดนี้มีประวัติการจองแล้ว กรุณาเพิ่มหมวดใหม่เพื่อใช้แม่แบบอื่น'
         : error?.message === 'INVALID_HOUR_PROMOTIONS' ? 'ตรวจจำนวนชั่วโมงและราคาโปรโมชัน'
+        : error?.message === 'PR_RESOURCE_HAS_BOOKINGS'
+        ? 'รายการนี้มีประวัติการจอง จึงเก็บไว้ในพนักงานที่ซ่อนจากหน้าจอง'
+        : error?.code === 'PGRST202' && rpc === 'delete_archived_staff_resource'
+        ? 'ต้องรัน SQL 35 ก่อนลบข้อมูลพนักงานถาวร'
         : error?.message === 'RESOURCE_NAME_EXISTS'
         ? 'ชื่อนี้มีอยู่แล้วในหมวดนี้ กรุณาใช้ชื่ออื่น'
         : error?.message === 'INVALID_TABLE_POSITION' && rpc === 'save_merchant_floor_item' &&
@@ -705,7 +708,8 @@ export function renderMerchantSettings(container, { categoryContainer, categorie
     listPanel.dataset.section = 'resources';
     renderListResources(listPanel, listCategories, resources, args =>
       persist('save_merchant_list_resource', args, 'resources', args.p_category_code, args.p_code),
-    args => persist('archive_merchant_list_resource', args, 'resources', args.p_category_code));
+    args => persist('archive_merchant_list_resource', args, 'resources', args.p_category_code,args.p_code),
+    args => persist('delete_archived_staff_resource',args,'resources',args.p_category_code));
     container.prepend(listPanel);
   }
 }

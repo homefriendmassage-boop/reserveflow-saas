@@ -11,7 +11,7 @@ import { renderPlatformTools, renderShopBusinessTools, showSignupPackages } from
 import { addThunderCheck } from './thunder-slip.js?v=manual-slip-review';
 import { loadPlatformAdmin, renderLineSettings } from './line-settings.js?v=line-group-destinations';
 import { renderMerchantTeam } from './merchant-team.js?v=team-slip-credits-1';
-import { renderMerchantSettings } from './merchant-settings.js?v=pr-roster';
+import { renderMerchantSettings } from './merchant-settings.js?v=pr-archived-roster';
 import { bookingTimeOptions, businessDateAtShop, calendarSlotDate, dateAtShop, timeAtShop, prNowSlot } from './booking-slots.js?v=pr-quarter-slots';
 import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY } from '../data/supabase-config.js';
 import { createSupabaseStore, listMerchantShops } from '../data/supabase-store.js?v=platform-shop-management-43';
@@ -181,8 +181,13 @@ function updateTableCapacity() {
 }
 
 function loadMerchantResources() {
-  tableMenu.replaceChildren(...shopResources.filter(resource => resource.category_code === categoryMenu.value && resource.display?.archived !== true).map(resource => {
-    const option = new Option(resource.name, resource.code);
+  const available = shopResources.filter(resource => resource.category_code === categoryMenu.value && resource.display?.archived !== true);
+  const labels = available.map(resource =>
+    isPrBooking() && resource.display?.position ? `${resource.name} · ${resource.display.position}` : resource.name);
+  tableMenu.replaceChildren(...available.map((resource, index) => {
+    const label = labels[index];
+    const repeated = isPrBooking() && labels.indexOf(label) !== labels.lastIndexOf(label);
+    const option = new Option(repeated ? `${label} · ${resource.code.slice(-8)}` : label, resource.code);
     option.dataset.capacity = resource.capacity || 100;
     return option;
   }));

@@ -31,7 +31,7 @@ async function reduceStaffPhoto(file) {
   }
 }
 
-export function renderListResources(panel, categories, resources, save, archive) {
+export function renderListResources(panel, categories, resources, save, archive, deleteArchived) {
   const create = (tag, text = '') => Object.assign(document.createElement(tag), { textContent: text });
   const form = create('form');
   form.className = 'fields merchant-resource-fields';
@@ -72,13 +72,22 @@ export function renderListResources(panel, categories, resources, save, archive)
   const removeEntry = create('button', 'ลบรายการออกจากหน้าจอง');
   removeEntry.className = 'btn danger';
   removeEntry.type = 'button';
+  const purge = create('button','ลบถาวร');
+  purge.className = 'btn danger hidden';
+  purge.type = 'button';
   const info = create('p', 'กดแก้ไขที่การ์ดพนักงาน หรือเลือกรายการจากช่องด้านล่าง');
   info.className = 'sub';
-  form.append(preview, remove, submit, removeEntry);
+  form.append(preview, remove, submit, removeEntry, purge);
   const savedStaff = create('ul');
   savedStaff.className = 'merchant-saved-staff';
   savedStaff.setAttribute('aria-label', 'พนักงานที่บันทึกแล้ว');
-  panel.append(info, savedStaff, form, status);
+  const archived = create('details');
+  archived.className = 'merchant-settings-panel hidden';
+  const archivedHeading = create('summary','พนักงานที่ซ่อนจากหน้าจอง');
+  const archivedList = create('ul');
+  archivedList.className = 'merchant-saved-staff';
+  archived.append(archivedHeading,archivedList);
+  panel.append(info,savedStaff,archived,form,status);
   let photo = null;
   let fileRead = 0;
   function showPhoto() {
@@ -92,7 +101,10 @@ export function renderListResources(panel, categories, resources, save, archive)
     submit.disabled = false;
     const staff = categories.find(row => row.code === category.value).template === 'staff';
     const row = resources.find(row => row.code === resource.value && row.category_code === category.value);
-    removeEntry.classList.toggle('hidden', !row);
+    const isArchived = row?.display?.archived === true;
+    removeEntry.classList.toggle('hidden', !row || isArchived);
+    purge.classList.toggle('hidden', !staff || !isArchived || !deleteArchived);
+    if (staff && isArchived) archived.open = true;
     name.value = row?.name || '';
     position.value = row?.display?.position || '';
     description.value = row?.description || '';
@@ -105,35 +117,64 @@ export function renderListResources(panel, categories, resources, save, archive)
     photo = staff ? row?.display?.photo || null : null;
     showPhoto();
   }
+  function staffCard(row) {
+    const card = create('li');
+    if (staffPhoto.test(row.display?.photo || '')) {
+      const portrait = create('img');
+      Object.assign(portrait,{className:'live-staff-photo',loading:'lazy',alt:'',src:row.display.photo});
+      card.append(portrait);
+    }
+    const details = create('div');
+    details.append(create('strong',row.name));
+    if (row.display?.position) details.append(create('p',row.display.position));
+    const edit = create('button','แก้ไข');
+    edit.className = 'btn soft small';
+    edit.type = 'button';
+    edit.setAttribute('aria-label','แก้ไข '+row.name+(row.display?.position ? ' '+row.display.position : ''));
+    edit.addEventListener('click',() => {
+      resource.value = row.code;
+      loadResource();
+      name.focus();
+    });
+    card.append(details,edit);
+    return card;
+  }
+
   function loadCategory() {
-    const rows = resources.filter(row => row.category_code === category.value && row.display?.archived !== true);
-    resource.replaceChildren(new Option('+ เพิ่มรายการใหม่', ''), ...rows.map(row => new Option(row.name, row.code)));
     const staff = categories.find(row => row.code === category.value).template === 'staff';
-    savedStaff.classList.toggle('hidden', !staff || !rows.length);
-    savedStaff.replaceChildren(...(staff ? rows.map(row => {
-      const card = create('li');
-      if (staffPhoto.test(row.display?.photo || '')) {
-        const portrait = create('img');
-        Object.assign(portrait, { className: 'live-staff-photo', loading: 'lazy', alt: '', src: row.display.photo });
-        card.append(portrait);
-      }
-      const details = create('div');
-      details.append(create('strong', row.name));
-      if (row.display?.position) details.append(create('p', row.display.position));
-      const edit = create('button', 'แก้ไข');
-      edit.className = 'btn soft small';
-      edit.type = 'button';
-      edit.setAttribute('aria-label', 'แก้ไข ' + row.name);
-      edit.addEventListener('click', () => {
-        resource.value = row.code;
-        loadResource();
-        name.focus();
-      });
-      card.append(details, edit);
-      return card;
-    }) : []));
+    const all = resources.filter(row => row.category_code===category.value);
+    const active = all.filter(row => row.display?.archived!==true);
+    const hidden = staff ? all.filter(row => row.display?.archived===true) : [];
+    const option = row => {
+      const title = [row.name,row.display?.position].filter(Boolean).join(' · ');
+      const duplicate = all.some(other => other.code!==row.code && other.name===row.name &&
+        other.display?.position===row.display?.position);
+      return new Option(duplicate ? title+' · '+row.code.slice(-6) : title,row.code);
+    };
+    resource.replaceChildren(new Option('+ เพิ่มรายการใหม่',''),...active.map(option));
+    if (hidden.length) {
+      const group = document.createElement('optgroup');
+      group.label = 'พนักงานที่ซ่อนจากหน้าจอง';
+      group.append(...hidden.map(option));
+      resource.append(group);
+    }
+    savedStaff.classList.toggle('hidden',!staff || !active.length);
+    savedStaff.replaceChildren(...(staff ? active.map(staffCard) : []));
+    archived.classList.toggle('hidden',!hidden.length);
+    archived.open = false;
+    archivedHeading.textContent = 'พนักงานที่ซ่อนจากหน้าจอง ('+hidden.length+')';
+    archivedList.replaceChildren(...hidden.map(staffCard));
     loadResource();
   }
+  purge.addEventListener('click',async () => {
+    if (!resource.value || !confirm('ลบข้อมูลพนักงานที่ซ่อนรายการนี้ถาวรใช่ไหม?')) return;
+    purge.disabled = true;
+    try {
+      await deleteArchived({p_category_code:category.value,p_code:resource.value});
+    } finally {
+      purge.disabled = false;
+    }
+  });
   removeEntry.addEventListener('click', async () => {
     if (!resource.value || !confirm('ลบรายการนี้ออกจากหน้าจอง? ประวัติการจองเดิมจะยังอยู่')) return;
     removeEntry.disabled = true;
