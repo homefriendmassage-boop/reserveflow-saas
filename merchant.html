@@ -4,11 +4,11 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>จัดการร้าน | ReserveFlow</title>
-  <link rel="stylesheet" href="./assets/css/app.css?v=floor-template-41">
+  <link rel="stylesheet" href="./assets/css/app.css?v=pr-schedule">
   <script defer src="./assets/vendor/supabase-js/supabase.js"></script>
   <script defer src="./assets/vendor/qrcodejs/qrcode.min.js"></script>
   <link rel="stylesheet" href="./assets/css/promotion-manager.css?v=inline-promotions">
-  <script type="module" src="./src/features/merchant-portal.js?v=category-booking-hours"></script>
+  <script type="module" src="./src/features/merchant-portal.js?v=pr-schedule"></script>
 </head>
 <body>
 <header>
@@ -88,6 +88,7 @@
     </section>
   <section class="hidden" id="merchantDashboard" aria-label="หลังบ้านร้านค้า">
     <div id="merchantDailyReport"></div>
+    <div id="merchantPrSchedule"></div>
     <details id="merchantBookingHistory" class="merchant-settings-panel hidden">
       <summary>ค้นหาประวัติการจอง</summary>
       <form class="fields">

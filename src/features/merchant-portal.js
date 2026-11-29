@@ -1,3 +1,4 @@
+import { mountPrSchedule } from './pr-schedule.js?v=pr-schedule';
 import { merchantAuthStorage, merchantSessionKey } from './merchant-auth-storage.js';
 import { mountPromotionForm } from './promotion-form.js?v=offer-price-feedback';
 import { cancelPromotionLogin, resumePromotionLogin } from './promotion-login.js';
@@ -200,6 +201,7 @@ function showLogin(message = '') {
   for (const id of ['platformSignup','platformBilling','merchantBusinessTools','merchantDailyReport']) byId(id).replaceChildren();
   byId('platformLineSettings').replaceChildren();
   byId('merchantLineSettings').replaceChildren();
+  byId('merchantPrSchedule').replaceChildren();
   registration.classList.add('hidden');
   registerForm.reset();
   byId('merchantTeamInviteRequest').classList.add('hidden');
@@ -813,6 +815,8 @@ if (typeof window.supabase?.createClient !== 'function') {
     setShopUrl(shop);
     const request = ++bookingRequest;
     currentRole = shop.dataset.role;
+    const prSchedule = byId('merchantPrSchedule');
+    prSchedule.replaceChildren();
     const report = byId('merchantDailyReport');
     report.replaceChildren();
     if (canManageTables()) renderDailyReport(client, report, shop.value, shop.dataset.timezone);
@@ -872,6 +876,9 @@ if (typeof window.supabase?.createClient !== 'function') {
       slipManualOnly = shopSettings?.slip_manual_only === true;
       const editableTemplates = new Map((templateAccess?.data || []).map(row => [row.code,row.editable]));
       for (const category of categories) category.template_editable = editableTemplates.get(category.code);
+      if (canEditLayout() && categories.some(category => category.template === 'staff')) {
+        mountPrSchedule(prSchedule,client,shop.value,shop.dataset.timezone);
+      }
       const tableCodes = new Set(categories.filter(category => ['table','seat'].includes(category.template)).map(category => category.code));
       shopResources = resources.map(resource => ({ ...resource, table: tableCodes.has(resource.category_code) }));
       categoryMenu.replaceChildren(...categories.filter(category => currentRole !== 'staff' || ['table','seat'].includes(category.template)).map(category => {
