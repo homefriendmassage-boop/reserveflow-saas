@@ -137,6 +137,7 @@ function shopChannelSettings(client, shopId, refresh) {
   };
   function directConnection(isGroup) {
     const direct = element('details');
+    direct.open = isGroup;
     const targetForm = element('form');
     targetForm.className = 'fields';
     const target = element('input');
@@ -315,6 +316,30 @@ export function renderLineSettings(client, container, shopId) {
           if (error) status.textContent = errorMessage();
           else await load();
         });
+        if (shopChannel && destination.target_type === 'group') {
+          const name = element('input');
+          name.maxLength = 80;
+          name.value = names?.[destination.id] || '';
+          name.placeholder = 'เช่น กลุ่มแอดมิน Tonight';
+          const rename = action('บันทึกชื่อกลุ่ม');
+          rename.addEventListener('click',async () => {
+            rename.disabled = true;
+            try {
+              const {error} = await client.rpc('rename_pr_line_group',{
+                p_shop:shopId,p_group:destination.id,p_name:name.value.trim()
+              });
+              if (error) throw error;
+              await load();
+              status.textContent = 'บันทึกชื่อกลุ่มแล้ว';
+            } catch {
+              status.textContent = 'บันทึกชื่อกลุ่มไม่ได้ กรุณาลองอีกครั้ง';
+            } finally { rename.disabled = false; }
+          });
+          const editor = element('div');
+          editor.className = 'inline-actions';
+          editor.append(label('ชื่อเรียกกลุ่มใน ReserveFlow',name),rename);
+          item.append(editor);
+        }
         item.append(' ', remove);
         return item;
       }));
