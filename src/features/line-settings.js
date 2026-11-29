@@ -151,7 +151,14 @@ function shopChannelSettings(client, shopId, refresh) {
     const feedback = element('p');
     feedback.setAttribute('role','status');
     feedback.textContent = 'บันทึก Channel secret และ Channel access token ของ OA ร้านด้านบนก่อน';
-    targetForm.append(label(isGroup ? 'LINE Group ID (source.groupId)' : 'LINE User ID (source.userId)',target),connect);
+    targetForm.append(label(isGroup ? 'LINE Group ID (source.groupId)' : 'LINE User ID (source.userId)',target));
+    const groupName = isGroup ? element('input') : null;
+    if (groupName) {
+      groupName.maxLength = 80;
+      groupName.placeholder = 'เช่น แอดมิน Tonight';
+      targetForm.append(label('ชื่อเรียกกลุ่มใน ReserveFlow (ไม่บังคับ)',groupName));
+    }
+    targetForm.append(connect);
     direct.append(element('summary',isGroup ? 'ใช้ Webhook เดิม · เชื่อมกลุ่มด้วย Group ID' : 'ใช้ Webhook เดิม · เชื่อม LINE ส่วนตัว'),
       element('p',isGroup ? 'เชิญ OA ร้านเข้ากลุ่ม แล้วใช้ source.groupId จากระบบเดิม'
         : 'เพิ่มเพื่อน OA ร้าน ส่งข้อความในแชตส่วนตัว แล้วใช้ source.userId จาก Log บอทเดิม'),targetForm,feedback);
@@ -163,6 +170,7 @@ function shopChannelSettings(client, shopId, refresh) {
         feedback.textContent = 'ใส่รหัสที่ขึ้นต้นด้วย '+prefix+' ตามด้วย 32 ตัวอักษร';
         return;
       }
+      const name = groupName?.value.trim();
       connect.disabled = true;
       feedback.textContent = 'กำลังตรวจปลายทางจาก LINE…';
       try {
@@ -172,8 +180,21 @@ function shopChannelSettings(client, shopId, refresh) {
         });
         if (error) throw error;
         if (data.result === 'linked') {
-          targetForm.reset();
           feedback.textContent = isGroup ? 'เชื่อมกลุ่มแล้ว' : 'เชื่อม LINE ส่วนตัวแล้ว';
+          if (isGroup && name) {
+            const {error: nameError} = await client.rpc('save_connected_line_group_name',{
+              p_shop_id:shopId,p_group_id:id,p_name:name
+            });
+            if (nameError) {
+              feedback.textContent = nameError.code === 'PGRST202'
+                ? 'เชื่อมกลุ่มแล้ว · ต้องรัน SQL 27 เพื่อบันทึกชื่อกลุ่ม'
+                : 'เชื่อมกลุ่มแล้ว · บันทึกชื่อไม่ได้ กรุณาลองบันทึกอีกครั้ง';
+              await refresh();
+              return;
+            }
+            feedback.textContent = 'เชื่อมกลุ่มและบันทึกชื่อแล้ว';
+          }
+          targetForm.reset();
           await refresh();
         } else {
           feedback.textContent = ({
@@ -279,8 +300,11 @@ export function renderLineSettings(client, container, shopId) {
       if (shopChannel) pair.disabled = !await shopChannel.load();
       const { data, error } = await client.rpc('list_line_targets', { p_shop_id: shopId });
       if (error) throw error;
+      const {data:names} = shopChannel
+        ? await client.rpc('list_connected_line_group_names',{p_shop_id:shopId})
+        : {};
       destinations.replaceChildren(...data.map(destination => {
-        const label = destination.target_type === 'group' ? 'กลุ่ม LINE' : 'LINE ส่วนตัว';
+        const label = destination.target_type === 'group' ? names?.[destination.id] || 'กลุ่ม LINE' : 'LINE ส่วนตัว';
         const item = element('li', label + ' · ' + new Date(destination.created_at).toLocaleString('th-TH'));
         const remove = action('ยกเลิกการเชื่อม');
         remove.addEventListener('click', async () => {
