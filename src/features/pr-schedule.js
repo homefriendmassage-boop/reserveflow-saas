@@ -33,6 +33,9 @@ const statuses = {
 };
 const errorMessages = {
   PR_SLOT_UNAVAILABLE:'ช่วงเวลานี้มีคิวของพนักงานคนนี้อยู่แล้ว',
+  PR_LINE_INVALID_USER:'กรอก LINE User ID ที่ขึ้นต้นด้วย U ตามด้วยอักขระ 32 ตัว',
+  PR_LINE_ALREADY_LINKED:'LINE User ID นี้ผูกกับ PR คนอื่นในร้านแล้ว',
+  PR_LINE_TEST_RATE_LIMIT:'รอ 30 วินาทีก่อนส่งข้อความทดสอบอีกครั้ง',
   PR_LINE_NOT_CONFIGURED:'กรุณาตั้งค่า LINE OA ของร้านก่อน',
   PR_RESOURCE_ALREADY_LINKED:'รายการนี้ผูกกับพนักงานคนอื่นแล้ว'
 };
@@ -99,6 +102,7 @@ export function mountPrSchedule(root, client, shop, timezone) {
   }
 
   function render(data) {
+    const settingsOpen = content.querySelector('.pr-settings')?.open;
     content.replaceChildren();
     const time = value => timeAtShop(timezone,new Date(value));
     const now = Date.now();
@@ -199,12 +203,14 @@ export function mountPrSchedule(root, client, shop, timezone) {
       }
       content.append(editor);
     }
-    if (data.owner) renderSettings(data);
+    if (data.owner) renderSettings(data,settingsOpen);
   }
 
-  function renderSettings(data) {
+  function renderSettings(data,open) {
     const settings = data.settings;
     const detail = node('details',null,'merchant-settings-panel');
+    detail.classList.add('pr-settings');
+    detail.open = Boolean(open);
     detail.append(node('summary','ตั้งค่าพนักงาน PR และการแจ้งเตือน'));
     const form = node('form',null,'fields');
     const minutes = control('number',settings.reminder_minutes);
@@ -248,6 +254,31 @@ export function mountPrSchedule(root, client, shop, timezone) {
         (aliases.length ? ' · '+aliases.join(', ') : '')),
       button('สร้างรหัสผูก LINE',() => save('issue_pr_line_code',{p_person:person.id},
         code => 'ให้ ' + person.name + ' ส่งข้อความในแชตส่วนตัว LINE OA ของร้านภายใน 15 นาที: PR ' + code)));
+      const manual = node('form',null,'inline-actions');
+      const user = control('text','');
+      user.maxLength = 33;
+      user.placeholder = person.linked ? 'กรอกเมื่อเปลี่ยน User ID' : 'ขึ้นต้นด้วย U';
+      user.autocomplete = 'off';
+      user.spellcheck = false;
+      user.autocapitalize = 'none';
+      user.required = true;
+      user.pattern = 'U[0-9a-f]{32}';
+      const saveUser = button('บันทึก LINE User ID');
+      saveUser.type = 'submit';
+      const test = button('ส่งข้อความทดสอบ',() => save('send_pr_line_test',{p_person:person.id},
+        'เข้าคิวส่งข้อความทดสอบแล้ว กรุณาให้พนักงานตรวจแชต LINE OA ของร้าน'));
+      test.disabled = !person.linked;
+      user.oninput = () => { test.disabled = !person.linked || Boolean(user.value); };
+      user.onchange = () => {
+        user.value = user.value.trim();
+        user.oninput();
+      };
+      manual.onsubmit = event => {
+        event.preventDefault();
+        void save('save_pr_line_user',{p_person:person.id,p_user:user.value},'บันทึก LINE User ID แล้ว');
+      };
+      manual.append(field('LINE User ID · '+person.name,user),saveUser,test);
+      row.append(manual);
       detail.append(row);
     }
     content.append(detail);

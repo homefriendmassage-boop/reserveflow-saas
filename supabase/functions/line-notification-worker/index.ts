@@ -31,6 +31,9 @@ async function availableBookingQr(payload: Record<string, string>) {
 
 function lineMessage(kind: string, payload: Record<string, string>, site: string, qrUrl?: string) {
   if (kind === 'pr_round') {
+    if (payload.event === 'test') {
+      return {type:'text',text:'ข้อความทดสอบ ReserveFlow\nร้าน · '+payload.shop+'\nPR · '+payload.person};
+    }
     const titles: Record<string,string> = {
       confirmed:'ยืนยันการจอง PR', location:'อัปเดตห้อง / โต๊ะ', started:'เริ่มรอบ PR',
       extended:'ต่อเวลารอบ PR', near_end:'รอบ PR ใกล้หมดเวลา', next_queue:'PR มีคิวถัดไป', done:'จบรอบ PR'
