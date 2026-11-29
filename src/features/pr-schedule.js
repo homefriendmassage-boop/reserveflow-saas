@@ -32,6 +32,7 @@ const statuses = {
   confirmed:'ยืนยันแล้ว', checked_in:'เช็กอินแล้ว', completed:'เสร็จแล้ว'
 };
 const errorMessages = {
+  PR_MINIMUM_HOUR:'รอบนี้ต้องมีอย่างน้อย 1 ชั่วโมง',
   PR_SLOT_UNAVAILABLE:'ช่วงเวลานี้มีคิวของพนักงานคนนี้อยู่แล้ว',
   PR_CANCELLATION_REASON:'กรุณาระบุเหตุผลในการยกเลิก',
   PR_INVALID_REMINDER_GROUP:'กรุณาเลือกกลุ่ม LINE ที่เชื่อมกับร้านนี้',
@@ -43,7 +44,7 @@ const errorMessages = {
   PR_RESOURCE_ALREADY_LINKED:'รายการนี้ผูกกับพนักงานคนอื่นแล้ว'
 };
 function creditHours(round) {
-  const elapsed = Date.parse(round.stopped)-Date.parse(round.started);
+  const elapsed = Date.parse(round.credited || round.stopped)-Date.parse(round.started);
   return elapsed>0 ? Math.ceil(elapsed/3600000) + (Number(round.multiplier) || 1)-1 : 0;
 }
 
@@ -100,13 +101,15 @@ export function mountPrSchedule(root, client, shop, timezone, openBooking, close
     else if (bookingSlot.childElementCount) closeBooking?.();
   };
   let revision = 0;
+  let updateLiveBars = () => {};
   const timer = setInterval(() => {
     if (!detail.isConnected) {
       clearInterval(timer);
-    } else if (detail.open && !document.hidden && !content.inert && !content.querySelector('details[open]')) {
-      void load();
+    } else if (detail.open && !document.hidden) {
+      updateLiveBars();
+      if (!content.inert && !content.querySelector('details[open]')) void load();
     }
-  }, 30000);
+  }, 15000);
 
   async function rpc(name, body) {
     const {data,error} = await client.rpc(name,{p_shop:shop,...body});
@@ -153,6 +156,9 @@ export function mountPrSchedule(root, client, shop, timezone, openBooking, close
   function render(data) {
     const previousTimeline = content.querySelector('.pr-timeline');
     const previousScroll = previousTimeline?.scrollLeft;
+    const openRounds = new Set([...content.querySelectorAll('[data-round-id][open]')].map(editor => editor.dataset.roundId));
+    const liveUpdates = [];
+    updateLiveBars = () => liveUpdates.forEach(update => update(Date.now()));
     const settingsOpen = content.querySelector('.pr-settings')?.open;
     const openPeople = new Set([...content.querySelectorAll('[data-pr-person][open]')].map(card => card.dataset.prPerson));
     content.replaceChildren();
@@ -245,8 +251,8 @@ export function mountPrSchedule(root, client, shop, timezone, openBooking, close
       const track = node('div',null,'pr-track');
       for (const round of rounds) {
         const start = Math.max(left,Date.parse(round.started || round.start));
-        const end = Math.min(right,Date.parse(round.stopped || round.planned || round.end));
-        const actualEnd = round.started && !round.stopped && !round.planned ? Math.min(right,now) : end;
+        const end = Math.min(right,Date.parse(round.credited || round.stopped || round.planned || round.end));
+        const live = round.mode === 'auto' && !round.stopped && round.started;
         const bar = button(time(round.started || round.start) + ' · ' + (round.location || 'รอระบุห้อง/โต๊ะ'),() => {
           const editor = content.querySelector('[data-round-id="' + round.id + '"]');
           editor.open = true;
@@ -254,9 +260,14 @@ export function mountPrSchedule(root, client, shop, timezone, openBooking, close
         });
         bar.classList.add('pr-time-bar');
         bar.style.marginInlineStart = Math.max(0,(start-left)/(slots*quarter)*100) + '%';
-        bar.style.width = Math.max(0,(actualEnd-start)/(slots*quarter)*100) + '%';
+        const updateWidth = instant => {
+          const barEnd = live ? Math.min(right,instant) : end;
+          bar.style.width = Math.max(0,(barEnd-start)/(slots*quarter)*100) + '%';
+        };
+        updateWidth(now);
+        if (live) liveUpdates.push(updateWidth);
         bar.style.backgroundColor = round.stopped ? settings.done_color : round.mode === 'auto'
-          ? settings.auto_color : round.mode === 'timed' ? settings.timed_color : '';
+          ? settings.auto_color : settings.timed_color;
         track.append(bar);
       }
       row.append(track);
@@ -288,11 +299,14 @@ export function mountPrSchedule(root, client, shop, timezone, openBooking, close
       const person = data.people.find(item => item.id === round.person);
       const editor = node('details',null,'merchant-settings-panel');
       editor.dataset.roundId = round.id;
+      editor.open = openRounds.has(round.id);
       editor.append(node('summary',person.name + ' · ' + time(round.started || round.start) + ' · ' +
         (round.location || 'รอระบุห้อง/โต๊ะ')));
-      const end = round.stopped || round.planned || (!round.started && round.end);
+      const end = round.credited || round.stopped || (round.mode !== 'auto' && round.planned) || (!round.started && round.end);
       editor.append(node('p',(round.stopped ? 'จบรอบ' : round.started ? 'กำลังทำงาน' : (statuses[round.status] || round.status)) +
         ' · ' + (end ? 'ถึง ' + time(end) : 'รอแอดมินกดจบ') + ' · ลงจองโดย ' + round.created_by));
+      const scheduledStarted = data.live_hours && !round.started && ['confirmed','checked_in'].includes(round.status) &&
+        Date.parse(round.start) <= now;
       if (round.stopped || round.status==='completed') {
         if (round.stopped) editor.append(node('p','รอบนี้ ' + creditHours(round) + ' ชม.'));
         const cancel = button('ยกเลิกรอบที่จบแล้ว',() => askPrCancellation(reason =>
@@ -308,14 +322,29 @@ export function mountPrSchedule(root, client, shop, timezone, openBooking, close
         }
         const controls = node('div',null,'inline-actions');
         const action = (name, extra={}) => save('update_pr_round',{p_booking:round.id,p_action:name,...extra});
-        if (round.started) {
+        if ((round.started || scheduledStarted) && data.live_hours) {
+          const hours = node('output');
+          hours.setAttribute('aria-label','จำนวนชั่วโมงของรอบ');
+          const subtract = button('−',() => action('subtract_hour'));
+          subtract.setAttribute('aria-label','ลด 1 ชั่วโมง');
+          const add = button('+',() => action('add_hour'));
+          add.setAttribute('aria-label','เพิ่ม 1 ชั่วโมง');
+          const updateHours = instant => {
+            const count = Math.max(1,Math.ceil(((Date.parse(round.planned || (scheduledStarted && round.end)) || instant)-Date.parse(round.started || round.start))/3600000));
+            hours.textContent = count + ' ชม.';
+            subtract.disabled = count === 1;
+          };
+          updateHours(now);
+          if (round.mode === 'auto' && !round.planned) liveUpdates.push(updateHours);
+          controls.append(subtract,hours,add,button('จบรอบ',() => action('stop')));
+        } else if (round.started) {
           const hours = node('select');
           hours.append(...[1,2,3].map(count => new Option(count+' ชั่วโมง',String(count))));
           controls.append(field('ต่อเวลา',hours),button('ต่อเวลา',() => {
             const from = Math.max(Date.now(),round.planned ? Date.parse(round.planned) : 0);
             void action('extend',{p_end:new Date(from+Number(hours.value)*3600000).toISOString()});
           }),button('จบรอบ',() => action('stop')));
-        } else if (['confirmed','checked_in'].includes(round.status)) {
+        } else if (!data.live_hours && ['confirmed','checked_in'].includes(round.status)) {
           const minutes = control('number',60);
           minutes.min = 1;
           minutes.max = 1440;

@@ -1,7 +1,6 @@
-export async function initBookingLiff(client, shopSlug) {
+export async function initBookingLiff(liffId, throughLiff) {
   try {
-    const {data:liffId,error} = await client.rpc('shop_booking_liff',{p_shop_slug:shopSlug});
-    if (error || !liffId) return null;
+    if (!liffId) return null;
     if (!window.liff) {
       await new Promise((resolve,reject) => {
         const script = document.createElement('script');
@@ -12,7 +11,7 @@ export async function initBookingLiff(client, shopSlug) {
         document.head.append(script);
       });
     }
-    await window.liff.init({liffId});
+    await window.liff.init({liffId,withLoginOnExternalBrowser:throughLiff});
     return window.liff;
   } catch {
     return null;

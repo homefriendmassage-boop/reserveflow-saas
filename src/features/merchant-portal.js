@@ -1,4 +1,4 @@
-import { mountPrSchedule, askPrCancellation } from './pr-schedule.js?v=pr-booking-refresh';
+import { mountPrSchedule, askPrCancellation } from './pr-schedule.js?v=pr-live-hours';
 import { merchantAuthStorage, merchantSessionKey } from './merchant-auth-storage.js';
 import { mountPromotionForm } from './promotion-form.js?v=offer-price-feedback';
 import { cancelPromotionLogin, resumePromotionLogin } from './promotion-login.js';
@@ -219,6 +219,19 @@ function bookingCashAmount() {
 function updateBookingPayment() {
   const cash = bookingPayment.value === 'cash';
   const amount = bookingCashAmount();
+  const pr = isPrBooking();
+  const modeHint = byId('merchantPrModeHint');
+  modeHint.classList.toggle('hidden',!pr);
+  if (pr) {
+    const [hour,minute] = timeField.value.split(':').map(Number);
+    const endHour = (hour + Number(hoursField.value)) % 24;
+    const end = timeField.value && hoursField.value ? String(endHour).padStart(2,'0') + ':' + String(minute).padStart(2,'0') : '';
+    modeHint.textContent = {
+      now:'เริ่มรอบ Auto จากเวลาปัจจุบัน',
+      scheduled:end ? 'กำหนดเวลาสิ้นสุด ' + end + ' น.' : 'เลือกเวลาเริ่มและจำนวนชั่วโมง',
+      actual:'เลือกเวลาเริ่มย้อนหลัง รอบจะเดินต่อจนกดจบ'
+    }[tableMode.value];
+  }
   tableSubmit.textContent = cash
     ? amount === 0 ? 'บันทึกการจอง' : 'ยืนยันรับเงินสดและบันทึกจอง'
     : 'สร้าง QR ให้ลูกค้าชำระ';
@@ -231,6 +244,7 @@ function updateBookingPayment() {
     : 'ให้ลูกค้าสแกน QR เพื่อชำระเงินและแนบสลิปบนเครื่องของลูกค้า') + timeNote;
 }
 bookingPayment.addEventListener('change', updateBookingPayment);
+timeField.addEventListener('change',updateBookingPayment);
 prMultiplier.addEventListener('change',updateBookingPayment);
 for (const field of [guestField,hoursField,ticketsField]) field.addEventListener('input',updateBookingPayment);
 tableMode.addEventListener('change', () => {

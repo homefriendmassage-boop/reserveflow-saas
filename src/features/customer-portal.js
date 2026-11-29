@@ -1,7 +1,7 @@
 import { merchantAuthStorage, merchantSessionKey } from './merchant-auth-storage.js';
 import { listMerchantShops } from '../data/supabase-store.js?v=platform-shop-management-43';
 import { bookingPrice } from './booking-pricing.js';
-import { initBookingLiff, submitLiffPayment } from './booking-liff.js?v=friendship-verification';
+import { initBookingLiff, submitLiffPayment } from './booking-liff.js?v=liff-session-first';
 import { prepareSlipAttachment } from './customer-slip.js?v=pr-schedule';
 import { highlightTable, refreshFloorAvailability, renderFloor, showFloorMessage } from './customer-floor.js?v=next-available-start';
 import { bookingTimeOptions, categoryBookingDate, categorySlotDate, dateAtShop, nextBookingDate, timeAtShop } from './booking-slots.js?v=pr-quarter-slots';
@@ -257,7 +257,7 @@ async function start() {
     auth: { persistSession: false, detectSessionInUrl: false, autoRefreshToken: false }
   });
   const liffConfig = Promise.resolve(client.rpc('shop_booking_liff',{p_shop_slug:shopSlug})).catch(() => ({data:null}));
-  const lineSession = checkLineMerchant ? initBookingLiff(client,shopSlug) : Promise.resolve(null);
+  const lineSession = checkLineMerchant ? liffConfig.then(({data}) => initBookingLiff(data,throughLiff)) : Promise.resolve(null);
   const lineLogin = document.getElementById('bookingLineLogin');
   const lineReturnUrl = new URL('./book.html',location.href);
   lineReturnUrl.search = new URLSearchParams({shop:shopSlug,line:'1'});
@@ -266,17 +266,13 @@ async function start() {
       const liff = await lineSession;
       const token = liff?.getIDToken();
       if (!token) {
-        const {data:liffId} = await liffConfig;
-        if (typeof liffId !== 'string' || !/^[0-9]+-[A-Za-z0-9]+$/.test(liffId)) return;
-        lineLogin.href = 'https://liff.line.me/' + liffId;
-        if (throughLiff && liff && !liff.isLoggedIn()) {
-          lineLogin.onclick = event => {
-            event.preventDefault();
-            liff.login({redirectUri:lineReturnUrl.href});
-          };
+        if (!throughLiff && !liff?.isLoggedIn()) {
+          const {data:liffId} = await liffConfig;
+          if (/^[0-9]+-[A-Za-z0-9]+$/.test(liffId || '')) {
+            lineLogin.href = 'https://liff.line.me/' + liffId;
+            lineLogin.classList.remove('hidden');
+          }
         }
-        // A LIFF session without an ID token after login requires the openid scope.
-        if (!throughLiff || !liff || !liff.isLoggedIn()) lineLogin.classList.remove('hidden');
         return;
       }
       lineLogin.classList.add('hidden');
@@ -314,11 +310,10 @@ async function start() {
     }
     const liff = await lineSession;
     if (!liff) throw new Error('BOOKING_LINE_UNAVAILABLE');
-    if (!liff.isLoggedIn()) {
-      liff.login({redirectUri:lineReturnUrl.href});
+    if (!liff.isLoggedIn() || !liff.getIDToken() || !liff.getAccessToken()) {
+      showLineAction('https://liff.line.me/' + liffId,'เปิดหน้าจองใน LINE',errorMessages.BOOKING_LINE_EXPIRED);
       return false;
     }
-    if (!liff.getIDToken() || !liff.getAccessToken()) throw new Error('BOOKING_LINE_EXPIRED');
     const friendship = await liff.getFriendship();
     if (friendship.friendFlag) return true;
     const {data:basicId} = await client.rpc('booking_line_friend_id',{p_shop_slug:shopSlug});
@@ -326,6 +321,27 @@ async function start() {
       showLineAction('https://line.me/R/ti/p/' + encodeURIComponent(basicId),'เพิ่มเพื่อน LINE ร้าน','เพิ่มเพื่อนแล้วกลับมากดแสดงช่องทางชำระเงินอีกครั้ง');
     } else submitStatus.textContent = 'เพิ่มเพื่อน LINE OA ของร้าน แล้วกลับมากดแสดงช่องทางชำระเงินอีกครั้ง';
     return false;
+  }
+  if (throughLiff) {
+    status.textContent = 'กำลังเชื่อมต่อ LINE…';
+    const [{data:liffId},liff] = await Promise.all([liffConfig,lineSession]);
+    if (!liff?.isLoggedIn() || !liff.getIDToken() || !liff.getAccessToken()) {
+      if (liffId) {
+        lineLogin.href = 'https://liff.line.me/' + liffId;
+        lineLogin.textContent = 'เปิดหน้าจองใน LINE';
+        if (liff && !liff.isInClient() && !liff.isLoggedIn()) {
+          lineLogin.onclick = event => {
+            event.preventDefault();
+            liff.login({redirectUri:lineReturnUrl.href});
+          };
+        }
+        lineLogin.classList.remove('hidden');
+      }
+      status.textContent = liff?.isLoggedIn()
+        ? 'LINE ยังส่งข้อมูลบัญชีให้หน้าจองไม่ได้ กรุณาเปิดจากเมนูของร้านอีกครั้ง'
+        : 'เชื่อมต่อ LINE ไม่สำเร็จ กรุณาเปิดหน้าจองใน LINE อีกครั้ง';
+      return;
+    }
   }
   const { data, error } = await client.rpc('booking_catalog', { p_shop_slug: shopSlug });
   if (error) throw error;
