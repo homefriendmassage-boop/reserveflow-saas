@@ -1,4 +1,4 @@
-import { merchantAuthStorage } from './merchant-auth-storage.js';
+import { merchantAuthStorage, merchantSessionKey } from './merchant-auth-storage.js';
 import { mountPromotionForm } from './promotion-form.js?v=offer-price-feedback';
 import { cancelPromotionLogin, resumePromotionLogin } from './promotion-login.js';
 import { bookingPrice } from './booking-pricing.js';
@@ -428,6 +428,32 @@ if (typeof window.supabase?.createClient !== 'function') {
   });
   const client = window.supabase.createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
     auth: { flowType: 'pkce', storage: authStorage }
+  });
+
+  const sessionKey = merchantSessionKey(SUPABASE_URL);
+  const shareBrowser = byId('merchantShareBrowserSession');
+  const shareStatus = byId('merchantShareBrowserStatus');
+  shareBrowser.addEventListener('change', () => {
+    const enabled = shareBrowser.checked;
+    try {
+      const value = authStorage.getItem(sessionKey);
+      if (!value) throw new Error('Missing active session');
+      if (enabled) {
+        localStorage.setItem(sessionKey, value);
+        sessionStorage.removeItem(sessionKey);
+      } else {
+        sessionStorage.setItem(sessionKey, value);
+        localStorage.removeItem(sessionKey);
+      }
+      remember.checked = enabled;
+      sessionStorage.setItem('reserveflow.remember-device', enabled ? 'yes' : 'no');
+      shareStatus.textContent = enabled
+        ? 'เปิดหน้าจองในแท็บอื่นของเบราว์เซอร์นี้ได้แล้ว'
+        : 'บันทึกการเข้าสู่ระบบไว้เฉพาะแท็บนี้';
+    } catch {
+      shareBrowser.checked = !enabled;
+      shareStatus.textContent = 'เปลี่ยนการตั้งค่าไม่ได้ กรุณาลองใหม่';
+    }
   });
 
   const addShop = byId('merchantAddShop');
@@ -984,6 +1010,11 @@ if (typeof window.supabase?.createClient !== 'function') {
       }
       byId('merchantAccountUid').textContent = data.session.user.id;
       await loadPlatformAdmin(client, () => loadSession());
+      try {
+        shareBrowser.checked = localStorage.getItem(sessionKey) !== null &&
+          sessionStorage.getItem(sessionKey) === null;
+      } catch {}
+      shareStatus.textContent = '';
       if (!byId('platformAdmin').classList.contains('hidden')) renderPlatformTools(client, () => addShop.click());
       const shops = await listMerchantShops(client);
       const urlShop = new URLSearchParams(location.search).get('shop');
@@ -1039,6 +1070,9 @@ if (typeof window.supabase?.createClient !== 'function') {
     } finally {
       signIn.disabled = false;
       emailSignIn.disabled = false;
+      if (location.hash === '#platformAdmin' && isPlatformAdmin()) {
+        byId('platformAdmin').scrollIntoView();
+      }
     }
   }
 

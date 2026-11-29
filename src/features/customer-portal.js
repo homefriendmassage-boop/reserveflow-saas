@@ -1,4 +1,4 @@
-import { merchantAuthStorage } from './merchant-auth-storage.js';
+import { merchantAuthStorage, merchantSessionKey } from './merchant-auth-storage.js';
 import { listMerchantShops } from '../data/supabase-store.js?v=platform-shop-management-43';
 import { bookingPrice } from './booking-pricing.js';
 import { initBookingLiff, submitLiffPayment } from './booking-liff.js?v=friendship-verification';
@@ -28,16 +28,19 @@ const pageParams = new URLSearchParams(location.search);
 const shopSlug = pageParams.get('shop');
 const throughLiff = pageParams.get('line') === '1' || pageParams.has('liff.state');
 const checkLineMerchant = throughLiff || /\bLine\//i.test(navigator.userAgent);
-function watchMerchantLink(getShop) {
+function watchMerchantLink(getAccess, sessionKey) {
   const link = document.getElementById('bookingMerchantLink');
+  const platformLink = document.getElementById('bookingPlatformLink');
   let latestCheck = 0;
 
   async function refresh() {
     const check = ++latestCheck;
-    let slug;
-    try { slug = await getShop(); } catch {}
+    let access;
+    try { access = await getAccess(); } catch {}
+    const slug = access?.slug;
     if (check !== latestCheck) return;
     link.classList.toggle('hidden', !slug);
+    platformLink.classList.toggle('hidden', !access?.platform);
     if (slug) link.href = './merchant.html?' + new URLSearchParams({shop:slug});
   }
 
@@ -48,11 +51,14 @@ function watchMerchantLink(getShop) {
   document.addEventListener('visibilitychange', () => {
     if (!document.hidden) void refresh();
   });
+  if (sessionKey) window.addEventListener('storage', event => {
+    if (event.key === sessionKey || event.key === null) void refresh();
+  });
 }
 
 function watchBrowserMerchantLink() {
   const storage = merchantAuthStorage(() => sessionStorage.getItem('reserveflow.remember-device') === 'yes');
-  const sessionKey = 'sb-' + new URL(SUPABASE_URL).hostname.split('.')[0] + '-auth-token';
+  const sessionKey = merchantSessionKey(SUPABASE_URL);
   let merchantClient;
   watchMerchantLink(async () => {
     if (!storage.getItem(sessionKey)) return;
@@ -61,9 +67,15 @@ function watchBrowserMerchantLink() {
     });
     const {data,error} = await merchantClient.auth.getSession();
     if (error || !data.session) return;
-    const shops = (await listMerchantShops(merchantClient)).filter(shop => ['owner','admin'].includes(shop.role));
-    return (shops.find(shop => shop.slug === shopSlug) || shops.find(shop => shop.role === 'owner') || shops[0])?.slug;
-  });
+    const [shops, platform] = await Promise.all([
+      listMerchantShops(merchantClient).catch(() => []),
+      Promise.resolve(merchantClient.rpc('platform_shop_overview').limit(1)).catch(() => null)
+    ]);
+    const adminShops = shops.filter(shop => ['owner','admin'].includes(shop.role));
+    const shop = adminShops.find(shop => shop.slug === shopSlug) ||
+      adminShops.find(shop => shop.role === 'owner') || adminShops[0];
+    return {slug:shop?.slug,platform:!platform?.error && Array.isArray(platform?.data)};
+  }, sessionKey);
 }
 
 if (!checkLineMerchant) watchBrowserMerchantLink();
@@ -247,7 +259,7 @@ async function start() {
       const {data,error} = await client.functions.invoke('booking-line-admin', {
         body:{id_token:token,shop_slug:shopSlug}
       });
-      if (!error && typeof data?.shop === 'string') return data.shop;
+      if (!error && typeof data?.shop === 'string') return {slug:data.shop};
     });
   }
   const lineAction = document.getElementById('bookingLineAction');

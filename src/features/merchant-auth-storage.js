@@ -1,3 +1,7 @@
+export function merchantSessionKey(url) {
+  return 'sb-' + new URL(url).hostname.split('.')[0] + '-auth-token';
+}
+
 export function merchantAuthStorage(rememberDevice) {
   return {
     getItem(key) {

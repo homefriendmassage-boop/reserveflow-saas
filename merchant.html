@@ -8,7 +8,7 @@
   <script defer src="./assets/vendor/supabase-js/supabase.js"></script>
   <script defer src="./assets/vendor/qrcodejs/qrcode.min.js"></script>
   <link rel="stylesheet" href="./assets/css/promotion-manager.css?v=inline-promotions">
-  <script type="module" src="./src/features/merchant-portal.js?v=team-back-office-link"></script>
+  <script type="module" src="./src/features/merchant-portal.js?v=browser-admin-access"></script>
 </head>
 <body>
 <header>
@@ -82,6 +82,8 @@
       <p id="merchantRole"></p>
       <button type="button" id="merchantAddShop" class="btn primary hidden">เพิ่มร้านค้า</button>
       <details><summary>UID บัญชีของฉัน</summary><p><code id="merchantAccountUid"></code></p></details>
+      <p><label><input id="merchantShareBrowserSession" type="checkbox"> ใช้บัญชีนี้ในแท็บอื่นของเบราว์เซอร์นี้</label></p>
+      <p id="merchantShareBrowserStatus" role="status"></p>
       <button type="button" id="merchantSignOut" class="btn soft">ออกจากระบบ</button>
     </section>
   <section class="hidden" id="merchantDashboard" aria-label="หลังบ้านร้านค้า">
