@@ -60,10 +60,11 @@ function lineMessage(kind: string, payload: Record<string, string>, site: string
       }};
     }
     const openEnded = payload.end === 'รอแอดมินกดจบ';
+    const employee = [payload.person,payload.position].filter(Boolean).join(' · ') || '—';
     const titles: Record<string,string> = {
       test:'ทดสอบแจ้งเตือน PR', confirmed:'ยืนยันการจอง PR', location:'อัปเดตห้อง / โต๊ะ',
       started:payload.mode === 'auto' || openEnded ? 'เริ่มรอบ Auto' : 'เริ่มรอบ PR', extended:'ต่อเวลารอบ PR',
-      near_end:'ใกล้หมดเวลา', next_queue:'PR มีคิวถัดไป', done:'จบรอบ PR'
+      near_end:'ใกล้หมดเวลา', next_queue:'PR มีคิวถัดไป', done:payload.mode === 'auto' ? 'จบรอบ Auto' : 'จบรอบ PR'
     };
     const accent = /^#[0-9A-Fa-f]{6}$/.test(payload.accent || '') ? payload.accent : payload.event === 'done' ? '#53E6A9'
       : ['confirmed','location','test'].includes(payload.event) ? '#AFC7FF'
@@ -85,7 +86,7 @@ function lineMessage(kind: string, payload: Record<string, string>, site: string
     });
     const duration = (hours: string, legacy: string) =>
       (hours == null ? Math.ceil((Number(legacy) || 0)/60) : Number(hours)) + ' ชม.';
-    const body = [pair(field('พนักงาน PR',payload.person || '—'),
+    const body = [pair(field('พนักงาน PR',employee),
       ...(payload.event === 'test' ? [] : [field('ห้อง / โต๊ะ',payload.location || 'รอระบุห้อง/โต๊ะ')]))];
     if (payload.start || payload.end) {
       body.push(pair(field('เวลาเริ่ม',payload.start || '—',readableAccent,'md'),
@@ -93,22 +94,27 @@ function lineMessage(kind: string, payload: Record<string, string>, site: string
     }
     if (payload.next_start) body.push(pair(field('คิวถัดไป',payload.next_start,readableAccent,'md')));
     if (payload.event === 'done') {
-      body.push(pair(field('ชั่วโมงรอบนี้',duration(payload.round_hours,payload.round_minutes),readableAccent,'md'),
-        field('รวมวันทำการ',duration(payload.day_hours,payload.day_minutes),readableAccent,'md')));
+      body.push(pair(field('ชั่วโมงรอบนี้',duration(payload.round_hours,payload.round_minutes),readableAccent,'xl'),
+        field('รวมวันทำการ',duration(payload.day_hours,payload.day_minutes),readableAccent,'xl')));
     }
     const footer = [
       payload.creator && text('ลงจองโดย · '+payload.creator,'#A7A5A1','xs'),
       payload.operator && text('จัดการรอบโดย · '+payload.operator,'#A7A5A1','xs')
     ].filter(Boolean);
+    const acknowledge = ['confirmed','started'].includes(payload.event) && payload.booking;
+    const acknowledgementAction = {
+      type:'button',style:'primary',color:'#17634A',
+      action:{type:'postback',label:'ยืนยันรับทราบการจอง',data:'pr_ack='+payload.booking}
+    };
     return {
-      type:'flex',altText:[title,payload.person,payload.shop].filter(Boolean).join(' · ').slice(0,400),
+      type:'flex',altText:[title,employee,payload.shop].filter(Boolean).join(' · ').slice(0,400),
       contents:{
         type:'bubble',
         header:{type:'box',layout:'vertical',backgroundColor:accent,paddingAll:'16px',spacing:'xs',
           contents:[text(payload.shop || 'ReserveFlow',headerText,'xs',true),text(title,headerText,'lg',true)]},
         body:{type:'box',layout:'vertical',backgroundColor:'#171510',paddingAll:'16px',spacing:'lg',contents:body},
-        ...(footer.length ? {footer:{type:'box',layout:'vertical',backgroundColor:'#201B13',
-          paddingAll:'12px',spacing:'xs',contents:footer}} : {})
+        ...(footer.length || acknowledge ? {footer:{type:'box',layout:'vertical',backgroundColor:'#201B13',
+          paddingAll:'12px',spacing:'sm',contents:[...footer,...(acknowledge ? [acknowledgementAction] : [])]}} : {})
       }
     };
   }
