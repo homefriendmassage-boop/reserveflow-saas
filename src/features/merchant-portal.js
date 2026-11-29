@@ -1,4 +1,4 @@
-import { mountPrSchedule } from './pr-schedule.js?v=pr-manual-line';
+import { mountPrSchedule } from './pr-schedule.js?v=pr-roster';
 import { merchantAuthStorage, merchantSessionKey } from './merchant-auth-storage.js';
 import { mountPromotionForm } from './promotion-form.js?v=offer-price-feedback';
 import { cancelPromotionLogin, resumePromotionLogin } from './promotion-login.js';
@@ -11,7 +11,7 @@ import { renderPlatformTools, renderShopBusinessTools, showSignupPackages } from
 import { addThunderCheck } from './thunder-slip.js?v=manual-slip-review';
 import { loadPlatformAdmin, renderLineSettings } from './line-settings.js?v=offer-price-feedback';
 import { renderMerchantTeam } from './merchant-team.js?v=team-slip-credits-1';
-import { renderMerchantSettings } from './merchant-settings.js?v=category-booking-hours';
+import { renderMerchantSettings } from './merchant-settings.js?v=pr-roster';
 import { bookingTimeOptions, businessDateAtShop, calendarSlotDate, dateAtShop, timeAtShop } from './booking-slots.js?v=category-booking-hours';
 import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY } from '../data/supabase-config.js';
 import { createSupabaseStore, listMerchantShops } from '../data/supabase-store.js?v=platform-shop-management-43';
