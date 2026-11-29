@@ -3,13 +3,13 @@ function minutes(time) {
   return 60 * hour + minute;
 }
 
-export function bookingTimeOptions(first = '06:00', last = '05:30') {
+export function bookingTimeOptions(first = '06:00', last = '05:30', step = 30) {
   const start = minutes(first);
   const end = minutes(last);
   const span = (end - start + 1440) % 1440;
-  return Array.from({ length: span / 30 + 1 }, (_, index) => {
-    const slot = (start + index * 30) % 1440;
-    const time = String(Math.floor(slot / 60)).padStart(2, '0') + (slot % 60 ? ':30' : ':00');
+  return Array.from({ length: Math.floor(span / step) + 1 }, (_, index) => {
+    const slot = (start + index * step) % 1440;
+    const time = String(Math.floor(slot / 60)).padStart(2, '0') + ':' + String(slot % 60).padStart(2,'0');
     return new Option(time, time);
   });
 }
@@ -59,4 +59,11 @@ export function categorySlotDate(date, time, category) {
   if (!category?.first_start || !category.last_start) return calendarSlotDate(date, time);
   return date && time && category.last_start < category.first_start && time < category.first_start
     ? nextBookingDate(date) : date;
+}
+
+export function prNowSlot(timezone, instant = new Date()) {
+  const localMinute = Number(timeAtShop(timezone,instant).slice(3));
+  const remainder = localMinute % 15;
+  const shift = (remainder >= 11 ? 15 : 0) - remainder;
+  return new Date(instant.getTime() + shift * 60000);
 }

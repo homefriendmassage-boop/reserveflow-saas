@@ -1,4 +1,4 @@
-import { mountPrSchedule } from './pr-schedule.js?v=pr-schedule-booking';
+import { mountPrSchedule, askPrCancellation } from './pr-schedule.js?v=pr-round-workflow';
 import { merchantAuthStorage, merchantSessionKey } from './merchant-auth-storage.js';
 import { mountPromotionForm } from './promotion-form.js?v=offer-price-feedback';
 import { cancelPromotionLogin, resumePromotionLogin } from './promotion-login.js';
@@ -12,7 +12,7 @@ import { addThunderCheck } from './thunder-slip.js?v=manual-slip-review';
 import { loadPlatformAdmin, renderLineSettings } from './line-settings.js?v=pr-group-alerts';
 import { renderMerchantTeam } from './merchant-team.js?v=team-slip-credits-1';
 import { renderMerchantSettings } from './merchant-settings.js?v=pr-roster';
-import { bookingTimeOptions, businessDateAtShop, calendarSlotDate, dateAtShop, timeAtShop } from './booking-slots.js?v=category-booking-hours';
+import { bookingTimeOptions, businessDateAtShop, calendarSlotDate, dateAtShop, timeAtShop, prNowSlot } from './booking-slots.js?v=pr-quarter-slots';
 import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY } from '../data/supabase-config.js';
 import { createSupabaseStore, listMerchantShops } from '../data/supabase-store.js?v=platform-shop-management-43';
 
@@ -79,6 +79,10 @@ const tableMode = byId('merchantTableMode');
 const dateField = byId('merchantTableDate');
 const timeField = byId('merchantTableTime');
 const actualTimeField = byId('merchantTableActualTime');
+const prActualTime = byId('merchantPrActualTime');
+const prMultiplier = byId('merchantPrMultiplier');
+const prLocation = byId('merchantPrLocation');
+const isPrBooking = () => categoryMenu.selectedOptions[0]?.dataset.template === 'staff';
 const guestField = byId('merchantTableGuests');
 const bookingPayment = byId('merchantBookingPayment');
 const tableSubmit = tableForm.querySelector('button[type="submit"]');
@@ -118,6 +122,7 @@ const actionErrors = {
   BOOKING_SLIP_APPROVAL_NOT_ALLOWED: 'ยืนยันเองได้เฉพาะสลิปที่ตรวจชื่อและบัญชีผู้รับผ่าน แต่ยอดไม่ตรง',
   SLIP_BOOKING_UNAVAILABLE: 'รายการนี้หมดเวลาหรือยังไม่มีสลิปให้ยืนยัน',
   BOOKING_RESOURCE_IN_USE: 'จุดนี้ยังมีผู้ใช้บริการ กรุณาสิ้นสุดการใช้งานเดิมก่อน',
+  PR_INVALID_LOCATION: 'ห้องหรือโต๊ะที่เลือกไม่พร้อมใช้งาน กรุณาเลือกใหม่',
   PR_SLOT_UNAVAILABLE: 'พนักงานคนนี้มีคิวซ้อนในช่วงที่เลือก กรุณาเลือกเวลาอื่น',
   BOOKING_SLOT_TAKEN: 'รายการนี้ถูกจองในช่วงเวลาดังกล่าวแล้ว',
   INVALID_BOOKING_DATE: 'เลือกเวลาในอนาคตและจองล่วงหน้าได้สูงสุด 90 วัน',
@@ -138,15 +143,21 @@ function toggleTableSchedule() {
   const scheduled = tableMode.value === 'scheduled';
   const actual = tableMode.value === 'actual';
   const timezone = shopMenu.selectedOptions[0]?.dataset.timezone;
+  const pr = isPrBooking();
   if (timezone) {
     const today = actual ? dateAtShop(timezone) : businessDateAtShop(timezone);
     dateField.min = scheduled ? today : '';
     dateField.max = actual ? today : '';
     if ((scheduled || actual) && dateField.dataset.mode !== tableMode.value) dateField.value = today;
     if (actual && !actualTimeField.value) actualTimeField.value = timeAtShop(timezone);
+    if (actual && !prActualTime.dataset.touched) {
+      const clock = timeAtShop(timezone);
+      const minute = Number(clock.slice(3));
+      prActualTime.value = clock.slice(0,3)+String(minute-minute%15).padStart(2,'0');
+    }
   }
   dateField.dataset.mode = tableMode.value;
-  for (const [field, enabled] of [[dateField,scheduled || actual],[timeField,scheduled],[actualTimeField,actual]]) {
+  for (const [field, enabled] of [[dateField,scheduled || actual],[timeField,scheduled],[actualTimeField,actual && !pr],[prActualTime,actual && pr],[prMultiplier,pr],[prLocation,pr]]) {
     field.disabled = !enabled;
     field.parentElement.classList.toggle('hidden', !enabled);
   }
@@ -173,6 +184,10 @@ function loadMerchantResources() {
     option.dataset.capacity = resource.capacity || 100;
     return option;
   }));
+  const previous = timeField.value;
+  timeField.replaceChildren(...(isPrBooking() ? bookingTimeOptions('06:00','05:45',15) : bookingTimeOptions()));
+  if ([...timeField.options].some(option => option.value === previous)) timeField.value = previous;
+  toggleTableSchedule();
   updateTableCapacity();
   tableSubmit.disabled = saving || !tableMenu.value;
   updateBookingPayment();
@@ -180,11 +195,17 @@ function loadMerchantResources() {
 categoryMenu.addEventListener('change', loadMerchantResources);
 
 timeField.replaceChildren(...bookingTimeOptions());
+prActualTime.replaceChildren(...bookingTimeOptions('00:00','23:45',15));
+prActualTime.addEventListener('change',() => { prActualTime.dataset.touched = 'yes'; });
 function bookingCashAmount() {
   const category = categoryMenu.selectedOptions[0]?.dataset;
   if (!category || category.price === undefined) return null;
   const quantity = ['staff','vip','seat'].includes(category.template)
     ? Number(hoursField.value) : Number((category.template === 'ticket' ? ticketsField : guestField).value);
+  if (category.template === 'staff' && Number(prMultiplier.value)>1) {
+    return (Math.round(Number(category.price)*100)*(quantity+Number(prMultiplier.value)-1)
+      +Math.round(Number(category.serviceFee || 0)*100))/100;
+  }
   return bookingPrice({template:category.template,price:category.price,
     service_fee:category.serviceFee,hour_promotions:JSON.parse(category.hourPromotions || '{}')},quantity).total;
 }
@@ -195,14 +216,20 @@ function updateBookingPayment() {
     ? amount === 0 ? 'บันทึกการจอง' : 'ยืนยันรับเงินสดและบันทึกจอง'
     : 'สร้าง QR ให้ลูกค้าชำระ';
   const total = new Intl.NumberFormat('th-TH',{style:'currency',currency:'THB'}).format(amount);
-  byId('merchantBookingPaymentHelp').textContent = cash
+  const roundedStart = isPrBooking() && tableMode.value==='now' && shopMenu.selectedOptions[0]?.dataset.timezone;
+  const timeNote = roundedStart ? ' · เวลาเริ่ม ' + timeAtShop(roundedStart,prNowSlot(roundedStart)) + ' น.' : '';
+  byId('merchantBookingPaymentHelp').textContent = (cash
     ? amount === 0 ? 'รายการนี้ไม่มียอดชำระ'
       : amount === null ? 'กดยืนยันเมื่อรับเงินสดครบแล้ว' : 'รับเงินสด ' + total + ' ก่อนกดยืนยัน'
-    : 'ให้ลูกค้าสแกน QR เพื่อชำระเงินและแนบสลิปบนเครื่องของลูกค้า';
+    : 'ให้ลูกค้าสแกน QR เพื่อชำระเงินและแนบสลิปบนเครื่องของลูกค้า') + timeNote;
 }
 bookingPayment.addEventListener('change', updateBookingPayment);
+prMultiplier.addEventListener('change',updateBookingPayment);
 for (const field of [guestField,hoursField,ticketsField]) field.addEventListener('input',updateBookingPayment);
-tableMode.addEventListener('change', toggleTableSchedule);
+tableMode.addEventListener('change', () => {
+  toggleTableSchedule();
+  updateBookingPayment();
+});
 tableMenu.addEventListener('change', updateTableCapacity);
 
 function showLogin(message = '') {
@@ -427,11 +454,7 @@ function bookingCard(booking, timezone, changeStatus, readSlip, client, refresh,
       button.type = 'button';
       button.className = next === 'cancelled' ? 'btn danger small' : 'btn soft small';
       button.textContent = label;
-      button.addEventListener('click', () => {
-        if (next !== 'cancelled' || window.confirm('ปฏิเสธหรือยกเลิกรายการและเปิดให้จองช่วงเวลานี้อีกครั้งใช่ไหม?')) {
-          changeStatus(booking.id, next);
-        }
-      });
+      button.addEventListener('click', () => changeStatus(booking.id, next));
       actions.append(button);
     }
     card.append(actions);
@@ -619,6 +642,16 @@ if (typeof window.supabase?.createClient !== 'function') {
           void prScheduleView?.refresh();
         }
       });
+    }
+    if (next === 'cancelled') {
+      const current = displayedBookings.find(booking => booking.id === id);
+      const category = [...categoryMenu.options].find(option => option.value === current?.category_code);
+      if (category?.dataset.template === 'staff') {
+        askPrCancellation(reason => runAction(() => counterPaymentRpc(client,'cancel_pr_booking',
+          {p_shop:shopMenu.value,p_booking:id,p_reason:reason}),'ยกเลิกการจองแล้ว'));
+        return;
+      }
+      if (!window.confirm('ปฏิเสธหรือยกเลิกรายการและเปิดให้จองช่วงเวลานี้อีกครั้งใช่ไหม?')) return;
     }
     if (next === 'counter_paid') return runAction(() =>
       counterPaymentRpc(client,'confirm_counter_booking_payment',{p_shop_id:shopMenu.value,p_booking_id:id}),
@@ -925,11 +958,44 @@ if (typeof window.supabase?.createClient !== 'function') {
     } catch {
       if (request === bookingRequest) actionStatus.textContent = 'โหลดตัวเลือกการจองไม่ได้';
     }
-    if (request === bookingRequest) await loadBookings();
+    if (request === bookingRequest) {
+      await loadBookings();
+      if (isPrBooking()) void loadPrLocations();
+    }
+  }
+
+  let locationRequest = 0;
+  async function loadPrLocations() {
+    const request = ++locationRequest;
+    if (!isPrBooking() || !shopMenu.value) return;
+    const zone = shopMenu.selectedOptions[0].dataset.timezone;
+    const mode = tableMode.value;
+    const day = mode === 'now' ? businessDateAtShop(zone,prNowSlot(zone)) : dateField.value;
+    if (!day) return;
+    const local = new Date(day+'T00:00:00Z');
+    if (mode === 'actual' && prActualTime.value<'06:00') local.setUTCDate(local.getUTCDate()-1);
+    const prDay = local.toISOString().slice(0,10);
+    const key = shopMenu.value + ':' + prDay;
+    if (prLocation.dataset.key !== key) {
+      prLocation.replaceChildren(new Option('รอระบุห้อง/โต๊ะ',''));
+      prLocation.dataset.key = key;
+    }
+    const {data,error} = await client.rpc('list_pr_booking_locations',{p_shop:shopMenu.value,p_day:prDay});
+    if (request !== locationRequest) return;
+    const previous = prLocation.value;
+    prLocation.replaceChildren(new Option('รอระบุห้อง/โต๊ะ',''));
+    if (!error && Array.isArray(data)) {
+      prLocation.append(...data.map(room => new Option(room.name+' · '+room.start,room.id)));
+      if (data.some(room => room.id === previous)) prLocation.value = previous;
+    }
+  }
+  for (const control of [categoryMenu,tableMode,dateField,prActualTime,tableMenu]) {
+    control.addEventListener('change',() => { void loadPrLocations(); });
   }
 
   function bookFromPrSchedule({resources,day,time,slot}) {
     if (saving) return;
+    prMultiplier.value = '1';
     const item = resources.find(resource => resource.category === categoryMenu.value) || resources[0];
     categoryMenu.value = item.category;
     loadMerchantResources();
@@ -948,8 +1014,9 @@ if (typeof window.supabase?.createClient !== 'function') {
     } else if (time || day < today) {
       tableMode.value = 'actual';
       toggleTableSchedule();
-      actualTimeField.value = time || '06:00';
-      dateField.value = calendarSlotDate(day,actualTimeField.value);
+      prActualTime.value = time || '06:00';
+      prActualTime.dataset.touched = 'yes';
+      dateField.value = calendarSlotDate(day,prActualTime.value);
       bookingPayment.value = 'cash';
     } else {
       tableMode.value = 'now';
@@ -957,6 +1024,7 @@ if (typeof window.supabase?.createClient !== 'function') {
     }
     updateBookingPayment();
     tableEditor.open = true;
+    void loadPrLocations();
     slot.append(tableEditor,actionStatus);
     actionStatus.textContent = '';
     tableEditor.scrollIntoView({block:'start'});
@@ -981,8 +1049,11 @@ if (typeof window.supabase?.createClient !== 'function') {
     const scheduled = tableMode.value === 'scheduled';
     const actual = tableMode.value === 'actual';
     const bookingDay = dateField.value;
-    const bookingTime = (actual ? actualTimeField : timeField).value;
-    const [hour, minute] = (actual ? actualTimeField : timeField).value.split(':').map(Number);
+    const bookingTime = (actual ? (isPrBooking() ? prActualTime : actualTimeField) : timeField).value;
+    const [hour, minute] = bookingTime.split(':').map(Number);
+    const prDetails = isPrBooking() ? {p_location:prLocation.value || null,p_multiplier:Number(prMultiplier.value)} : null;
+    const prDayNow = isPrBooking() ? businessDateAtShop(shopMenu.selectedOptions[0].dataset.timezone,
+      prNowSlot(shopMenu.selectedOptions[0].dataset.timezone)) : null;
     const payload = {
       p_category_code: category, p_resource_code: resource,
       p_date: scheduled ? calendarSlotDate(dateField.value, timeField.value) : actual ? dateField.value : null,
@@ -994,7 +1065,7 @@ if (typeof window.supabase?.createClient !== 'function') {
     };
     const recipient = recipientPicker.recipient;
     const cashAmount = counter ? null : bookingCashAmount();
-    const fingerprint = JSON.stringify([tableMode.value,payload,recipient?.line_user,counter,cashAmount]);
+    const fingerprint = JSON.stringify([tableMode.value,payload,recipient?.line_user,counter,cashAmount,prDetails]);
     if (pendingBooking?.fingerprint !== fingerprint) {
       pendingBooking = { fingerprint, id: crypto.randomUUID() };
     }
@@ -1003,13 +1074,20 @@ if (typeof window.supabase?.createClient !== 'function') {
     void runAction(async () => {
       const request = { ...payload, p_request_id: id, p_name: payload.p_name.trim() || recipient?.display_name || '' };
       if (counter) {
-        const token = await counterPaymentRpc(client,'create_counter_booking_payment',{p_shop_id:shopId,p_request:request});
+        const token = prDetails
+          ? await counterPaymentRpc(client,'create_pr_merchant_booking',{p_shop_id:shopId,p_request:request,
+            p_actual:false,p_transfer:true,p_line_user:null,...prDetails})
+          : await counterPaymentRpc(client,'create_counter_booking_payment',{p_shop_id:shopId,p_request:request});
         if (shopMenu.value === shopId) await showCounter(token);
       } else {
         try {
-          await counterPaymentRpc(client,'create_merchant_cash_booking',{
-            p_shop_id:shopId,p_request:{...request,p_expected_amount:cashAmount},p_actual:actual,p_line_user:recipient?.line_user || null
-          });
+          const params = {p_shop_id:shopId,p_request:{...request,p_expected_amount:cashAmount},
+            p_actual:actual,p_line_user:recipient?.line_user || null};
+          if (prDetails) {
+            await counterPaymentRpc(client,'create_pr_merchant_booking',{...params,p_transfer:false,...prDetails});
+          } else {
+            await counterPaymentRpc(client,'create_merchant_cash_booking',params);
+          }
         } catch (error) {
           const paid = await counterPaymentRpc(client,'merchant_cash_booking_ids',{p_shop_id:shopId}).catch(() => []);
           if (!paid?.includes(id)) throw error;
@@ -1022,6 +1100,8 @@ if (typeof window.supabase?.createClient !== 'function') {
         panel.replaceChildren();
       }
       pendingBooking = undefined;
+      prMultiplier.value = '1';
+      updateBookingPayment();
       byId('merchantTableName').value = '';
       byId('merchantTablePhone').value = '';
       recipientPicker.reset();
@@ -1030,10 +1110,9 @@ if (typeof window.supabase?.createClient !== 'function') {
         byId('merchantCounterPayment').scrollIntoView({block:'nearest'});
       }
       if (!counter && template === 'staff') {
-        const timezone = shopMenu.selectedOptions[0].dataset.timezone;
         const actualDay = payload.p_date && new Date(payload.p_date + 'T00:00:00Z');
         if (actual && actualDay && bookingTime < '06:00') actualDay.setUTCDate(actualDay.getUTCDate()-1);
-        const prDay = scheduled ? bookingDay : actual ? actualDay.toISOString().slice(0,10) : businessDateAtShop(timezone);
+        const prDay = scheduled ? bookingDay : actual ? actualDay.toISOString().slice(0,10) : prDayNow;
         return {prDay};
       }
     }, counter ? 'สร้าง QR รับชำระแล้ว'

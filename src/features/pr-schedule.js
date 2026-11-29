@@ -33,6 +33,7 @@ const statuses = {
 };
 const errorMessages = {
   PR_SLOT_UNAVAILABLE:'ช่วงเวลานี้มีคิวของพนักงานคนนี้อยู่แล้ว',
+  PR_CANCELLATION_REASON:'กรุณาระบุเหตุผลในการยกเลิก',
   PR_INVALID_REMINDER_GROUP:'กรุณาเลือกกลุ่ม LINE ที่เชื่อมกับร้านนี้',
   PR_HAS_OPEN_BOOKINGS:'ยังมีการจองหรือรอบที่เปิดอยู่ กรุณาจบหรือจัดการคิวก่อนนำพนักงานออก',
   PR_LINE_INVALID_USER:'กรอก LINE User ID ที่ขึ้นต้นด้วย U ตามด้วยอักขระ 32 ตัว',
@@ -41,7 +42,44 @@ const errorMessages = {
   PR_LINE_NOT_CONFIGURED:'กรุณาตั้งค่า LINE OA ของร้านก่อน',
   PR_RESOURCE_ALREADY_LINKED:'รายการนี้ผูกกับพนักงานคนอื่นแล้ว'
 };
-const displayDuration = minutes => Math.floor(minutes / 60) + ' ชม. ' + minutes % 60 + ' นาที';
+function creditHours(round) {
+  const elapsed = Date.parse(round.stopped)-Date.parse(round.started);
+  return elapsed>0 ? Math.ceil(elapsed/3600000) + (Number(round.multiplier) || 1)-1 : 0;
+}
+
+export function askPrCancellation(cancel) {
+  const modal = node('dialog',null,'pr-cancel-dialog');
+  const form = node('form');
+  form.method = 'dialog';
+  const title = node('h3','ยกเลิกการจอง PR');
+  title.id = 'pr-cancel-title';
+  modal.setAttribute('aria-labelledby',title.id);
+  const reason = node('textarea');
+  reason.required = true;
+  reason.maxLength = 300;
+  const actions = node('div',null,'inline-actions');
+  const confirm = button('ยืนยันยกเลิก');
+  confirm.type = 'submit';
+  confirm.classList.replace('soft','danger');
+  actions.append(button('กลับ',() => modal.close()),confirm);
+  form.append(title,field('เหตุผลที่แจ้งพนักงาน',reason),actions);
+  form.onsubmit = event => {
+    event.preventDefault();
+    if (!reason.value.trim()) {
+      reason.setCustomValidity('กรุณาระบุเหตุผล');
+      reason.reportValidity();
+      return;
+    }
+    const value = reason.value.trim();
+    modal.close();
+    void cancel(value);
+  };
+  reason.oninput = () => reason.setCustomValidity('');
+  modal.addEventListener('close',() => modal.remove());
+  modal.append(form);
+  document.body.append(modal);
+  modal.showModal();
+}
 
 export function mountPrSchedule(root, client, shop, timezone, openBooking, closeBooking) {
   const detail = node('details',null,'panel pr-schedule');
@@ -138,11 +176,11 @@ export function mountPrSchedule(root, client, shop, timezone, openBooking, close
       if (person.retired && !rounds.length) continue;
       const total = rounds.reduce((sum,round) => {
         const start = Date.parse(round.started);
-        return round.stopped && start >= left && start < right ? sum + (Date.parse(round.stopped)-start)/60000 : sum;
+        return round.status!=='cancelled' && round.stopped && start >= left && start < right ? sum + creditHours(round) : sum;
       },0);
       const row = node('section',null,'pr-person-row');
       const label = node('div',null,'pr-person-label');
-      label.append(node('strong',person.name + (person.retired ? ' · ออกจากงาน' : '')),node('small','รวม ' + displayDuration(Math.floor(total))));
+      label.append(node('strong',person.name + (person.retired ? ' · ออกจากงาน' : '')),node('small','รวม ' + total + ' ชม.'));
       const resources = data.resources.filter(item => item.person === person.id);
       if (!person.retired && resources.length && openBooking) {
         const book = time => openBooking({resources,day:date.value,time,slot:bookingSlot});
@@ -154,7 +192,7 @@ export function mountPrSchedule(root, client, shop, timezone, openBooking, close
           if (!track || event.target.closest('button')) return;
           const bounds = track.getBoundingClientRect();
           const offset = Math.max(0,Math.min(bounds.width-1,event.clientX-bounds.left));
-          const start = left+Math.floor(offset/bounds.width*(right-left)/1800000)*1800000;
+          const start = left+Math.floor(offset/bounds.width*(right-left)/900000)*900000;
           book(timeAtShop(timezone,new Date(start)));
         });
         row.classList.add('pr-can-book');
@@ -181,6 +219,19 @@ export function mountPrSchedule(root, client, shop, timezone, openBooking, close
       timeline.append(row);
     }
     content.append(timeline);
+    if (data.groups.length) {
+      const report = node('div',null,'inline-actions');
+      const target = node('select');
+      target.append(new Option('เลือกกลุ่ม LINE',''),...data.groups.map((item,index) =>
+        new Option(item.name || 'กลุ่มที่ '+(index+1),item.id)));
+      target.required = true;
+      report.append(field('ส่งสรุปชั่วโมง PR ของพนักงานในกลุ่ม',target),button('ส่งสรุปชั่วโมงเข้า LINE',() => {
+        if (target.reportValidity()) void save('send_pr_hours_report',{
+          p_day:date.value,p_group:target.value
+        },'เข้าคิวส่งสรุปชั่วโมงของวันทำการที่เลือกแล้ว');
+      }));
+      content.append(report);
+    }
     if (!data.people.length) content.append(node('p','เพิ่มพนักงานจากรายการ PR ของร้านเพื่อเริ่มใช้ตาราง','sub'));
     for (const round of data.rounds) {
       const person = data.people.find(item => item.id === round.person);
@@ -192,7 +243,7 @@ export function mountPrSchedule(root, client, shop, timezone, openBooking, close
       editor.append(node('p',(round.stopped ? 'จบรอบ' : round.started ? 'กำลังทำงาน' : (statuses[round.status] || round.status)) +
         ' · ' + (end ? 'ถึง ' + time(end) : 'รอแอดมินกดจบ') + ' · ลงจองโดย ' + round.created_by));
       if (round.stopped) {
-        editor.append(node('p','รอบนี้ ' + displayDuration(Math.floor((Date.parse(round.stopped)-Date.parse(round.started))/60000))));
+        editor.append(node('p','รอบนี้ ' + creditHours(round) + ' ชม.'));
       } else {
         if (round.started && round.live_next &&
           Date.parse(round.live_next) - now <= settings.reminder_minutes*60000) {
@@ -200,17 +251,8 @@ export function mountPrSchedule(root, client, shop, timezone, openBooking, close
           alert.setAttribute('role','alert');
           editor.append(alert);
         }
-        const location = node('select');
-        location.append(new Option('รอระบุห้อง/โต๊ะ',''),...data.locations.map(room =>
-          new Option(room.name + ' · ' + time(room.start),room.id)));
-        if (round.location_id && !data.locations.some(room => room.id === round.location_id)) {
-          location.append(new Option(round.location || 'รายการที่ผูกไว้',round.location_id));
-        }
-        location.value = round.location_id || '';
         const controls = node('div',null,'inline-actions');
         const action = (name, extra={}) => save('update_pr_round',{p_booking:round.id,p_action:name,...extra});
-        controls.append(field('รายการจองห้อง/โต๊ะ',location),
-          button('บันทึกห้อง/โต๊ะ',() => action('location',{p_location:location.value || null})));
         if (round.started || ['confirmed','checked_in'].includes(round.status)) {
           const minutes = control('number',round.started ? 30 : 60);
           minutes.min = 1;
@@ -227,6 +269,12 @@ export function mountPrSchedule(root, client, shop, timezone, openBooking, close
           } else {
             controls.append(button('เริ่ม Auto',() => action('auto')),button('เริ่มแบบระบุเวลา',() => setEnd('timed')));
           }
+        }
+        if (!['completed','cancelled'].includes(round.status)) {
+          const cancel = button('ยกเลิกการจอง',() => askPrCancellation(reason =>
+            save('cancel_pr_booking',{p_booking:round.id,p_reason:reason},'ยกเลิกการจองแล้ว')));
+          cancel.classList.replace('soft','danger');
+          controls.append(cancel);
         }
         editor.append(controls);
       }
