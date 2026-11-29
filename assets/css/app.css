@@ -617,7 +617,16 @@
     repeating-linear-gradient(to right, #becae0 0 1px, transparent 1px calc(var(--pr-quarter-width)*4)),
     repeating-linear-gradient(to right, #e5eaf3 0 1px, transparent 1px var(--pr-quarter-width));
 }
-.pr-time-bar { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-width:12px; color:#152039; text-align:left; }
+.pr-track .pr-time-bar {
+  white-space:nowrap;
+  overflow:hidden;
+  text-overflow:ellipsis;
+  min-width:12px;
+  color:#fff;
+  background-color:#445984;
+  text-align:left;
+  text-shadow:0 1px 2px #000c;
+}
 .pr-legend{border-inline-start:8px solid;padding-inline:6px}
 .staff-availability{display:block;color:#903b28}
 .staff-availability:empty{display:none}

@@ -385,6 +385,9 @@ export function mountPrSchedule(root, client, shop, timezone, openBooking, close
       void save('save_pr_settings',{p_minutes:Number(minutes.value),p_auto:auto.value,p_timed:timed.value,p_done:done.value,p_group:sharedGroup?.value || null});
     };
     detail.append(form);
+    if (data.person_groups) detail.append(node('p',
+      'ข้อความ “มีรายการจองใหม่” จัดการใน แจ้งเตือนผ่าน LINE ของร้าน ส่วนปุ่มหยุดเตือนเข้ากลุ่มด้านล่างใช้กับการเตือนใกล้หมดและคิวถัดไปของแต่ละคน',
+      'sub'));
     const activePeople = orderedPeople.filter(item => !item.retired);
     const unlinked = data.resources.filter(resource => !resource.person);
     if (unlinked.length) {
@@ -452,6 +455,10 @@ export function mountPrSchedule(root, client, shop, timezone, openBooking, close
         const groupActions = node('div',null,'pr-person-actions');
         groupActions.append(button('บันทึกกลุ่มเตือน',() => save('save_pr_person_reminder_group',
           {p_person:person.id,p_group:group.value || null},'บันทึกกลุ่มเตือนแล้ว')));
+        if (person.reminder_target_id) {
+          groupActions.append(button('หยุดเตือนเข้ากลุ่ม',() => save('save_pr_person_reminder_group',
+            {p_person:person.id,p_group:null},'หยุดเตือนเข้ากลุ่มแล้ว')));
+        }
         reminders.append(field('กลุ่ม LINE สำหรับเตือน',group),groupActions);
         grid.append(reminders);
       }

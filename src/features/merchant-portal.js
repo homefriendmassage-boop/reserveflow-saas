@@ -1,4 +1,4 @@
-import { mountPrSchedule, askPrCancellation } from './pr-schedule.js?v=pr-card-position-inline';
+import { mountPrSchedule, askPrCancellation } from './pr-schedule.js?v=pr-booking-refresh';
 import { merchantAuthStorage, merchantSessionKey } from './merchant-auth-storage.js';
 import { mountPromotionForm } from './promotion-form.js?v=offer-price-feedback';
 import { cancelPromotionLogin, resumePromotionLogin } from './promotion-login.js';
@@ -47,6 +47,7 @@ const signOut = byId('merchantSignOut');
 const dashboard = byId('merchantDashboard');
 const shopMenu = byId('merchantShop');
 const accountPanel = byId('merchantAccount');
+const bookingRefreshKey = 'reserveflow.booking-refresh';
 const loginShopKey = 'reserveflow.login-shop';
 const loginInviteKey = 'reserveflow.login-team-invite';
 function setShopUrl(shop) {
@@ -617,12 +618,27 @@ if (typeof window.supabase?.createClient !== 'function') {
     saving = true;
     tableSubmit.disabled = true;
     actionStatus.textContent = 'กำลังบันทึก…';
+    let reloading = false;
     try {
       const outcome = await operation(store);
       if (shopMenu.value !== shopId) return;
-      actionStatus.textContent = success;
-      await loadBookings();
-      if (shopMenu.value === shopId) await prScheduleView?.refresh(outcome?.prDay,Boolean(outcome?.prDay));
+      if (outcome?.reloadBooking) {
+        tableEditor.open = false;
+        try {
+          sessionStorage.setItem(bookingRefreshKey,JSON.stringify({shopId,prDay:outcome.prDay,success}));
+          location.reload();
+          reloading = true;
+          return;
+        } catch {
+          await loadShop();
+        }
+      } else {
+        await loadBookings();
+      }
+      if (shopMenu.value === shopId) {
+        actionStatus.textContent = success;
+        await prScheduleView?.refresh(outcome?.prDay,Boolean(outcome?.prDay));
+      }
     } catch (error) {
       if (shopMenu.value === shopId) {
         actionStatus.textContent = actionErrors[error.message] || (error.code === '23P01' ? actionErrors.BOOKING_SLOT_TAKEN : '') || (error.code === 'PGRST202' ? 'ต้องอัปเดต SQL ระบบจองก่อนใช้งาน' : 'ยืนยันผลการบันทึกไม่ได้ กรุณาลองอีกครั้ง');
@@ -630,8 +646,10 @@ if (typeof window.supabase?.createClient !== 'function') {
         if (shopMenu.value === shopId) await prScheduleView?.refresh();
       }
     } finally {
-      saving = false;
-      tableSubmit.disabled = !tableMenu.value;
+      if (!reloading) {
+        saving = false;
+        tableSubmit.disabled = !tableMenu.value;
+      }
     }
   }
 
@@ -1119,8 +1137,9 @@ if (typeof window.supabase?.createClient !== 'function') {
         const actualDay = payload.p_date && new Date(payload.p_date + 'T00:00:00Z');
         if (actual && actualDay && bookingTime < '06:00') actualDay.setUTCDate(actualDay.getUTCDate()-1);
         const prDay = scheduled ? bookingDay : actual ? actualDay.toISOString().slice(0,10) : prDayNow;
-        return {prDay};
+        return {reloadBooking:true,prDay};
       }
+      if (!counter) return {reloadBooking:true};
     }, counter ? 'สร้าง QR รับชำระแล้ว'
       : cashAmount === 0 ? 'บันทึกการจองแล้ว · ไม่มียอดชำระ' : 'บันทึกการจองและรับเงินสดแล้ว');
   });
@@ -1244,7 +1263,18 @@ if (typeof window.supabase?.createClient !== 'function') {
       status.textContent = selected ? '' : requested
         ? 'บัญชีนี้ไม่มีสิทธิ์เข้าร้านตามลิงก์ กรุณาเลือกร้านที่มีสิทธิ์หรือเข้าสู่ระบบด้วยบัญชีของร้านนั้น'
         : 'กรุณาเลือกร้านค้าก่อนเปิดหลังบ้าน';
-      if (selected) await loadShop();
+      if (selected) {
+        await loadShop();
+        let completed;
+        try {
+          completed = JSON.parse(sessionStorage.getItem(bookingRefreshKey) || 'null');
+          sessionStorage.removeItem(bookingRefreshKey);
+        } catch {}
+        if (completed?.shopId === selected.id && shopMenu.value === selected.id) {
+          actionStatus.textContent = completed.success;
+          if (completed.prDay) await prScheduleView?.refresh(completed.prDay,true);
+        }
+      }
     } catch {
       showLogin('ตรวจสิทธิ์ร้านค้าไม่สำเร็จ กรุณาลองอีกครั้ง');
     } finally {
