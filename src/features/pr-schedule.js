@@ -270,22 +270,25 @@ export function mountPrSchedule(root, client, shop, timezone, openBooking, close
         }
         const controls = node('div',null,'inline-actions');
         const action = (name, extra={}) => save('update_pr_round',{p_booking:round.id,p_action:name,...extra});
-        if (round.started || ['confirmed','checked_in'].includes(round.status)) {
-          const minutes = control('number',round.started ? 30 : 60);
+        if (round.started) {
+          const hours = node('select');
+          hours.append(...[1,2,3].map(count => new Option(count+' ชั่วโมง',String(count))));
+          controls.append(field('ต่อเวลา',hours),button('ต่อเวลา',() => {
+            const from = Math.max(Date.now(),round.planned ? Date.parse(round.planned) : 0);
+            void action('extend',{p_end:new Date(from+Number(hours.value)*3600000).toISOString()});
+          }),button('จบรอบ',() => action('stop')));
+        } else if (['confirmed','checked_in'].includes(round.status)) {
+          const minutes = control('number',60);
           minutes.min = 1;
           minutes.max = 1440;
           minutes.required = true;
-          const setEnd = name => {
-            if (!minutes.reportValidity()) return;
-            const from = Math.max(Date.now(), name === 'extend' && round.planned ? Date.parse(round.planned) : 0);
-            void action(name,{p_end:new Date(from+Number(minutes.value)*60000).toISOString()});
-          };
-          controls.append(field(round.started ? 'ต่อเวลา (นาที)' : 'ระยะเวลา (นาที)',minutes));
-          if (round.started) {
-            controls.append(button('ต่อเวลา',() => setEnd('extend')),button('จบรอบ',() => action('stop')));
-          } else {
-            controls.append(button('เริ่ม Auto',() => action('auto')),button('เริ่มแบบระบุเวลา',() => setEnd('timed')));
-          }
+          controls.append(field('ระยะเวลา (นาที)',minutes),
+            button('เริ่ม Auto',() => action('auto')),
+            button('เริ่มแบบระบุเวลา',() => {
+              if (minutes.reportValidity()) {
+                void action('timed',{p_end:new Date(Date.now()+Number(minutes.value)*60000).toISOString()});
+              }
+            }));
         }
         if (!['completed','cancelled'].includes(round.status)) {
           const cancel = button('ยกเลิกการจอง',() => askPrCancellation(reason =>
