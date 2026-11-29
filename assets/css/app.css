@@ -631,3 +631,8 @@
   .pr-person-grid { grid-template-columns:minmax(0,1fr); gap:14px; }
   .pr-person-actions .btn { min-height:44px; }
 }
+
+.pr-can-book .pr-track { cursor:pointer; }
+.pr-person-label .btn { justify-self:start; min-height:32px; }
+.pr-booking-slot:empty { display:none; }
+.pr-booking-slot > details { scroll-margin-top:86px; }

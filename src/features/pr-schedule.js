@@ -43,7 +43,7 @@ const errorMessages = {
 };
 const displayDuration = minutes => Math.floor(minutes / 60) + ' ชม. ' + minutes % 60 + ' นาที';
 
-export function mountPrSchedule(root, client, shop, timezone) {
+export function mountPrSchedule(root, client, shop, timezone, openBooking, closeBooking) {
   const detail = node('details',null,'panel pr-schedule');
   const date = control('date',businessDateAtShop(timezone));
   const feedback = node('p');
@@ -51,10 +51,14 @@ export function mountPrSchedule(root, client, shop, timezone) {
   const content = node('div');
   const toolbar = node('div',null,'inline-actions');
   toolbar.append(field('วันทำการ',date),button('อัปเดตตาราง',load));
-  detail.append(node('summary','ตารางจองพนักงาน PR'),toolbar,feedback,content);
+  const bookingSlot = node('div',null,'pr-booking-slot');
+  detail.append(node('summary','ตารางจองพนักงาน PR'),toolbar,feedback,bookingSlot,content);
   root.replaceChildren(detail);
   date.onchange = load;
-  detail.ontoggle = () => { if (detail.open) void load(); };
+  detail.ontoggle = () => {
+    if (detail.open) void load();
+    else if (bookingSlot.childElementCount) closeBooking?.();
+  };
   let revision = 0;
   const timer = setInterval(() => {
     if (!detail.isConnected) {
@@ -139,6 +143,22 @@ export function mountPrSchedule(root, client, shop, timezone) {
       const row = node('section',null,'pr-person-row');
       const label = node('div',null,'pr-person-label');
       label.append(node('strong',person.name + (person.retired ? ' · ออกจากงาน' : '')),node('small','รวม ' + displayDuration(Math.floor(total))));
+      const resources = data.resources.filter(item => item.person === person.id);
+      if (!person.retired && resources.length && openBooking) {
+        const book = time => openBooking({resources,day:date.value,time,slot:bookingSlot});
+        const add = button('+ จอง',() => book());
+        add.setAttribute('aria-label','จอง '+person.name);
+        label.append(add);
+        row.addEventListener('click',event => {
+          const track = event.target.closest('.pr-track');
+          if (!track || event.target.closest('button')) return;
+          const bounds = track.getBoundingClientRect();
+          const offset = Math.max(0,Math.min(bounds.width-1,event.clientX-bounds.left));
+          const start = left+Math.floor(offset/bounds.width*(right-left)/1800000)*1800000;
+          book(timeAtShop(timezone,new Date(start)));
+        });
+        row.classList.add('pr-can-book');
+      }
       row.append(label);
       const track = node('div',null,'pr-track');
       for (const round of rounds) {
@@ -213,6 +233,19 @@ export function mountPrSchedule(root, client, shop, timezone) {
       content.append(editor);
     }
     if (data.owner) renderSettings(data,settingsOpen,openPeople);
+  }
+
+  function refresh(day, reveal = false) {
+    if (day) date.value = day;
+    if (reveal) {
+      if (!detail.open) {
+        detail.open = true;
+        detail.scrollIntoView({block:'start'});
+        return;
+      }
+      detail.scrollIntoView({block:'start'});
+    }
+    if (detail.open) return load();
   }
 
   function renderSettings(data,open,openPeople) {
@@ -338,4 +371,6 @@ export function mountPrSchedule(root, client, shop, timezone) {
     detail.append(roster);
     content.append(detail);
   }
+
+  return {refresh};
 }
