@@ -16,6 +16,13 @@ function errorMessage() {
   return 'ยังตั้งค่า LINE ไม่ได้ กรุณาตรวจการเชื่อมต่อแล้วลองใหม่';
 }
 
+function label(text, input) {
+  const result = element('label',text);
+  result.className = 'field';
+  result.append(input);
+  return result;
+}
+
 function shopChannelSettings(client, shopId, refresh) {
   const section = element('div');
   const status = element('p');
@@ -31,12 +38,6 @@ function shopChannelSettings(client, shopId, refresh) {
     input.type = 'password';
     input.autocomplete = 'off';
     input.required = true;
-  }
-  function label(text, input) {
-    const result = element('label',text);
-    result.className = 'field';
-    result.append(input);
-    return result;
   }
   const save = action('บันทึก LINE OA ของร้าน');
   save.type = 'submit';
@@ -208,7 +209,7 @@ function shopChannelSettings(client, shopId, refresh) {
       } catch {feedback.textContent = 'อัปเดต line-webhook ใน Supabase แล้วลองอีกครั้ง';}
       finally {connect.disabled = false;}
     });
-    return {connect,feedback};
+    return {connect,feedback,direct};
   }
   const connections = [directConnection(true),directConnection(false)];
   async function load() {
@@ -258,7 +259,7 @@ function shopChannelSettings(client, shopId, refresh) {
     } catch {status.textContent = 'เผยแพร่ line-webhook เวอร์ชันล่าสุดใน Supabase ก่อนตั้งค่า';}
     finally {save.disabled = false;}
   });
-  return {section,load};
+  return {section,load,groupSection:connections[0].direct};
 }
 
 export function renderLineSettings(client, container, shopId) {
@@ -287,11 +288,17 @@ export function renderLineSettings(client, container, shopId) {
   const status = element('p');
   status.setAttribute('role', 'status');
   const destinations = element('ul');
+  const groupDestinations = element('ul');
+  const destinationStatus = element('p');
+  destinationStatus.setAttribute('role','status');
   const docs = element('a', 'คู่มือเปิดระบบแจ้งเตือน LINE สำหรับผู้ดูแล');
   docs.href = 'https://github.com/homefriendmassage-boop/reserveflow-saas/blob/main/README.md#superadmin-and-line-notifications';
   codeRow.append(code, copy);
   panel.append(element('summary', 'แจ้งเตือนผ่าน LINE'));
-  if (shopChannel) panel.append(shopChannel.section);
+  if (shopChannel) {
+    shopChannel.groupSection.append(element('h4','กลุ่ม LINE ที่เชื่อมแล้ว'),groupDestinations,destinationStatus);
+    panel.append(shopChannel.section);
+  }
   panel.append(help, pair, reload, codeRow, status, destinations, docs);
   container.replaceChildren(panel);
 
@@ -302,21 +309,28 @@ export function renderLineSettings(client, container, shopId) {
       const { data, error } = await client.rpc('list_line_targets', { p_shop_id: shopId });
       if (error) throw error;
       const {data:names} = shopChannel
-        ? await client.rpc('list_connected_line_group_names',{p_shop_id:shopId})
+        ? await Promise.resolve(client.rpc('list_connected_line_group_names',{p_shop_id:shopId})).catch(() => ({}))
         : {};
-      destinations.replaceChildren(...data.map(destination => {
-        const label = destination.target_type === 'group' ? names?.[destination.id] || 'กลุ่ม LINE' : 'LINE ส่วนตัว';
-        const item = element('li', label + ' · ' + new Date(destination.created_at).toLocaleString('th-TH'));
+      const groupRows = [];
+      const otherRows = [];
+      for (const destination of data) {
+        const group = !!shopChannel && destination.target_type === 'group';
+        const targetName = destination.target_type === 'group' ? names?.[destination.id] || 'กลุ่ม LINE' : 'LINE ส่วนตัว';
+        const item = element('li',targetName + ' · ' + new Date(destination.created_at).toLocaleString('th-TH'));
         const remove = action('ยกเลิกการเชื่อม');
         remove.addEventListener('click', async () => {
           if (!confirm('ยกเลิกการแจ้งเตือนไปยังปลายทางนี้ใช่ไหม?')) return;
           const { error } = await client.rpc('remove_line_target', {
             p_shop_id: shopId, p_target_id: destination.id
           });
-          if (error) status.textContent = errorMessage();
-          else await load();
+          const feedback = group ? destinationStatus : status;
+          if (error) feedback.textContent = 'ยกเลิกการเชื่อมไม่สำเร็จ กรุณาลองอีกครั้ง';
+          else {
+            await load();
+            feedback.textContent = 'ยกเลิกการเชื่อมแล้ว';
+          }
         });
-        if (shopChannel && destination.target_type === 'group') {
+        if (group) {
           const name = element('input');
           name.maxLength = 80;
           name.value = names?.[destination.id] || '';
@@ -330,9 +344,9 @@ export function renderLineSettings(client, container, shopId) {
               });
               if (error) throw error;
               await load();
-              status.textContent = 'บันทึกชื่อกลุ่มแล้ว';
+              destinationStatus.textContent = 'บันทึกชื่อกลุ่มแล้ว';
             } catch {
-              status.textContent = 'บันทึกชื่อกลุ่มไม่ได้ กรุณาลองอีกครั้ง';
+              destinationStatus.textContent = 'บันทึกชื่อกลุ่มไม่ได้ กรุณาลองอีกครั้ง';
             } finally { rename.disabled = false; }
           });
           const editor = element('div');
@@ -341,11 +355,15 @@ export function renderLineSettings(client, container, shopId) {
           item.append(editor);
         }
         item.append(' ', remove);
-        return item;
-      }));
-      if (!data.length) destinations.append(element('li', 'ยังไม่มีปลายทางที่เชื่อม หากส่งข้อความ RF แล้ว ให้ผู้ดูแลตรวจว่าเปิด Webhook ของ LINE OA แล้ว'));
+        (group ? groupRows : otherRows).push(item);
+      }
+      groupDestinations.replaceChildren(...groupRows);
+      destinations.replaceChildren(...otherRows);
+      destinationStatus.textContent = shopChannel && !groupRows.length ? 'ยังไม่มีกลุ่ม LINE ที่เชื่อมกับ OA ร้านนี้' : '';
+      if (!data.length && !shopChannel) destinations.append(element('li','ยังไม่มีปลายทางที่เชื่อม'));
     } catch {
-      status.textContent = errorMessage();
+      const feedback = shopChannel ? destinationStatus : status;
+      feedback.textContent = 'โหลดรายชื่อปลายทาง LINE ไม่สำเร็จ กรุณากดตรวจการเชื่อมอีกครั้ง';
     } finally {
       reload.disabled = false;
     }
