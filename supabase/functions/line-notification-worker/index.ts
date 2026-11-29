@@ -30,6 +30,27 @@ async function availableBookingQr(payload: Record<string, string>) {
 }
 
 function lineMessage(kind: string, payload: Record<string, string>, site: string, qrUrl?: string) {
+  if (kind === 'pr_round') {
+    const titles: Record<string,string> = {
+      confirmed:'ยืนยันการจอง PR', location:'อัปเดตห้อง / โต๊ะ', started:'เริ่มรอบ PR',
+      extended:'ต่อเวลารอบ PR', near_end:'รอบ PR ใกล้หมดเวลา', next_queue:'PR มีคิวถัดไป', done:'จบรอบ PR'
+    };
+    const duration = (value: string) => {
+      const minutes = Number(value);
+      return Math.floor(minutes / 60) + ' ชม. ' + (minutes % 60) + ' นาที';
+    };
+    const title = titles[payload.event] || 'ตาราง PR';
+    const lines = [
+      title, payload.shop, 'PR · ' + payload.person, 'ห้อง / โต๊ะ · ' + payload.location,
+      'เริ่ม · ' + payload.start, 'สิ้นสุด · ' + payload.end,
+      payload.next_start && 'คิวถัดไป · ' + payload.next_start,
+      payload.event === 'done' && 'รอบนี้ · ' + duration(payload.round_minutes),
+      payload.event === 'done' && 'รวมวันทำการ · ' + duration(payload.day_minutes),
+      payload.creator && 'ลงจองโดย · ' + payload.creator,
+      payload.operator && 'จัดการรอบโดย · ' + payload.operator
+    ];
+    return {type:'text',text:lines.filter(Boolean).join('\n')};
+  }
   if (kind === 'booking_pass') {
     const pending = payload.notification_stage === 'pending';
     const statusColor = pending ? '#8A4B08' : '#17634A';

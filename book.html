@@ -4,10 +4,10 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>จองคิว | ReserveFlow</title>
-  <link rel="stylesheet" href="./assets/css/app.css?v=booking-hour-stepper">
+  <link rel="stylesheet" href="./assets/css/app.css?v=pr-schedule">
   <script defer src="./assets/vendor/supabase-js/supabase.js"></script>
   <script defer src="./assets/vendor/qrcodejs/qrcode.min.js"></script>
-  <script type="module" src="./src/features/customer-portal.js?v=category-booking-hours"></script>
+  <script type="module" src="./src/features/customer-portal.js?v=pr-schedule"></script>
 </head>
 <body>
 <header>
@@ -91,6 +91,7 @@
         <div class="summary" aria-live="polite">
           <div><strong>วันที่ใช้บริการ</strong><span id="bookingSummaryDate">—</span></div>
           <div><strong>รายการที่จอง</strong><span id="bookingSummaryResource">ยังไม่ได้เลือก</span></div>
+          <div id="bookingPrLocation" class="hidden"><strong>ห้อง / โต๊ะ</strong><span>รอระบุห้อง/โต๊ะ</span></div>
           <div><strong>ช่วงเวลาที่จอง</strong><span id="bookingSummaryTime">—</span></div>
           <div><strong>จำนวนชั่วโมง</strong><span id="bookingSummaryHours">—</span></div>
           <div><strong>สิทธิที่ได้รับ</strong><span id="bookingPromotion"></span></div>

@@ -1,0 +1,255 @@
+import { businessDateAtShop, timeAtShop } from './booking-slots.js?v=category-booking-hours';
+
+function node(tag, text, className) {
+  const element = document.createElement(tag);
+  if (text) element.textContent = text;
+  if (className) element.className = className;
+  return element;
+}
+
+function field(label, input) {
+  const element = node('label',null,'field');
+  element.append(node('span',label),input);
+  return element;
+}
+
+function button(label, action) {
+  const element = node('button',label,'btn soft small');
+  element.type = 'button';
+  element.onclick = action;
+  return element;
+}
+
+function control(type, value) {
+  const input = node('input');
+  input.type = type;
+  input.value = value;
+  return input;
+}
+
+const statuses = {
+  pending_payment:'รอชำระเงิน', slip_review:'รอตรวจสลิป', pending_confirm:'รอยืนยัน',
+  confirmed:'ยืนยันแล้ว', checked_in:'เช็กอินแล้ว', completed:'เสร็จแล้ว'
+};
+const errorMessages = {
+  PR_SLOT_UNAVAILABLE:'ช่วงเวลานี้มีคิวของพนักงานคนนี้อยู่แล้ว',
+  PR_LINE_NOT_CONFIGURED:'กรุณาตั้งค่า LINE OA ของร้านก่อน',
+  PR_RESOURCE_ALREADY_LINKED:'รายการนี้ผูกกับพนักงานคนอื่นแล้ว'
+};
+const displayDuration = minutes => Math.floor(minutes / 60) + ' ชม. ' + minutes % 60 + ' นาที';
+
+export function mountPrSchedule(root, client, shop, timezone) {
+  const detail = node('details',null,'panel pr-schedule');
+  const date = control('date',businessDateAtShop(timezone));
+  const feedback = node('p');
+  feedback.setAttribute('role','status');
+  const content = node('div');
+  const toolbar = node('div',null,'inline-actions');
+  toolbar.append(field('วันทำการ',date),button('อัปเดตตาราง',load));
+  detail.append(node('summary','ตารางจองพนักงาน PR'),toolbar,feedback,content);
+  root.replaceChildren(detail);
+  date.onchange = load;
+  detail.ontoggle = () => { if (detail.open) void load(); };
+  let revision = 0;
+  const timer = setInterval(() => {
+    if (!detail.isConnected) {
+      clearInterval(timer);
+    } else if (detail.open && !document.hidden && !content.inert && !content.querySelector('details[open]')) {
+      void load();
+    }
+  }, 30000);
+
+  async function rpc(name, body) {
+    const {data,error} = await client.rpc(name,{p_shop:shop,...body});
+    if (error) throw error;
+    return data;
+  }
+
+  async function save(name, body, message = 'บันทึกแล้ว') {
+    if (content.inert) return;
+    content.inert = true;
+    try {
+      const result = await rpc(name,body);
+      if (!detail.isConnected) return;
+      await load();
+      feedback.textContent = typeof message === 'function' ? message(result) : message;
+    } catch (error) {
+      feedback.textContent = errorMessages[error.message] || 'บันทึกไม่ได้ กรุณาตรวจข้อมูล เวลา และสิทธิ์';
+    } finally {
+      content.inert = false;
+    }
+  }
+
+  async function load() {
+    const request = ++revision;
+    if (!date.value) return;
+    try {
+      const data = await rpc('get_pr_schedule',{p_day:date.value});
+      if (request !== revision || !detail.isConnected) return;
+      render(data);
+      feedback.textContent = '';
+    } catch (error) {
+      if (request !== revision || !detail.isConnected) return;
+      if (error.code === 'PGRST202') {
+        detail.remove();
+        return;
+      }
+      feedback.textContent = 'โหลดตารางจองพนักงานไม่ได้';
+    }
+  }
+
+  function render(data) {
+    content.replaceChildren();
+    const time = value => timeAtShop(timezone,new Date(value));
+    const now = Date.now();
+    const left = Date.parse(data.start);
+    const right = Date.parse(data.end);
+    const settings = data.settings;
+    const timeline = node('div',null,'pr-timeline');
+    const header = node('div',null,'pr-time-axis');
+    for (let t = left; t < right; t += 2*3600000) header.append(node('span',time(t)));
+    timeline.append(header);
+    const legend = node('div',null,'inline-actions');
+    for (const [label,color] of [['Auto',settings.auto_color],['ระบุเวลา',settings.timed_color],['จบรอบ',settings.done_color]]) {
+      const marker = node('span',label,'pr-legend');
+      marker.style.borderInlineStartColor = color;
+      legend.append(marker);
+    }
+    content.append(legend);
+    if (!data.group_ready) content.append(node('p','เลือกกลุ่ม LINE ของแอดมินในตั้งค่า PR เพื่อรับข้อความก่อนถึงคิวถัดไป','sub'));
+    for (const person of data.people) {
+      const rounds = data.rounds.filter(round => round.person === person.id);
+      const total = rounds.reduce((sum,round) => {
+        const start = Date.parse(round.started);
+        return round.stopped && start >= left && start < right ? sum + (Date.parse(round.stopped)-start)/60000 : sum;
+      },0);
+      const row = node('section',null,'pr-person-row');
+      const label = node('div',null,'pr-person-label');
+      label.append(node('strong',person.name),node('small','รวม ' + displayDuration(Math.floor(total))));
+      row.append(label);
+      const track = node('div',null,'pr-track');
+      for (const round of rounds) {
+        const start = Math.max(left,Date.parse(round.started || round.start));
+        const end = Math.min(right,Date.parse(round.stopped || round.planned || round.end));
+        const actualEnd = round.started && !round.stopped && !round.planned ? Math.min(right,now) : end;
+        const bar = button(time(round.started || round.start) + ' · ' + (round.location || 'รอระบุห้อง/โต๊ะ'),() => {
+          const editor = content.querySelector('[data-round-id="' + round.id + '"]');
+          editor.open = true;
+          editor.scrollIntoView({block:'nearest'});
+        });
+        bar.classList.add('pr-time-bar');
+        bar.style.marginInlineStart = Math.max(0,(start-left)/(right-left)*100) + '%';
+        bar.style.width = Math.max(3,(actualEnd-start)/(right-left)*100) + '%';
+        bar.style.backgroundColor = round.stopped ? settings.done_color : round.mode === 'auto'
+          ? settings.auto_color : round.mode === 'timed' ? settings.timed_color : '';
+        track.append(bar);
+      }
+      row.append(track);
+      timeline.append(row);
+    }
+    content.append(timeline);
+    if (!data.people.length) content.append(node('p','เพิ่มพนักงานจากรายการ PR ของร้านเพื่อเริ่มใช้ตาราง','sub'));
+    for (const round of data.rounds) {
+      const person = data.people.find(item => item.id === round.person);
+      const editor = node('details',null,'merchant-settings-panel');
+      editor.dataset.roundId = round.id;
+      editor.append(node('summary',person.name + ' · ' + time(round.started || round.start) + ' · ' +
+        (round.location || 'รอระบุห้อง/โต๊ะ')));
+      const end = round.stopped || round.planned || (!round.started && round.end);
+      editor.append(node('p',(round.stopped ? 'จบรอบ' : round.started ? 'กำลังทำงาน' : (statuses[round.status] || round.status)) +
+        ' · ' + (end ? 'ถึง ' + time(end) : 'รอแอดมินกดจบ') + ' · ลงจองโดย ' + round.created_by));
+      if (round.stopped) {
+        editor.append(node('p','รอบนี้ ' + displayDuration(Math.floor((Date.parse(round.stopped)-Date.parse(round.started))/60000))));
+      } else {
+        if (round.started && round.live_next &&
+          Date.parse(round.live_next) - now <= settings.reminder_minutes*60000) {
+          const alert = node('p','คิวถัดไป ' + time(round.live_next) + ' · แอดมินต้องกดจบรอบนี้เอง');
+          alert.setAttribute('role','alert');
+          editor.append(alert);
+        }
+        const location = node('select');
+        location.append(new Option('รอระบุห้อง/โต๊ะ',''),...data.locations.map(room =>
+          new Option(room.name + ' · ' + time(room.start),room.id)));
+        if (round.location_id && !data.locations.some(room => room.id === round.location_id)) {
+          location.append(new Option(round.location || 'รายการที่ผูกไว้',round.location_id));
+        }
+        location.value = round.location_id || '';
+        const controls = node('div',null,'inline-actions');
+        const action = (name, extra={}) => save('update_pr_round',{p_booking:round.id,p_action:name,...extra});
+        controls.append(field('รายการจองห้อง/โต๊ะ',location),
+          button('บันทึกห้อง/โต๊ะ',() => action('location',{p_location:location.value || null})));
+        if (round.started || ['confirmed','checked_in'].includes(round.status)) {
+          const minutes = control('number',round.started ? 30 : 60);
+          minutes.min = 1;
+          minutes.max = 1440;
+          minutes.required = true;
+          const setEnd = name => {
+            if (!minutes.reportValidity()) return;
+            const from = Math.max(Date.now(), name === 'extend' && round.planned ? Date.parse(round.planned) : 0);
+            void action(name,{p_end:new Date(from+Number(minutes.value)*60000).toISOString()});
+          };
+          controls.append(field(round.started ? 'ต่อเวลา (นาที)' : 'ระยะเวลา (นาที)',minutes));
+          if (round.started) {
+            controls.append(button('ต่อเวลา',() => setEnd('extend')),button('จบรอบ',() => action('stop')));
+          } else {
+            controls.append(button('เริ่ม Auto',() => action('auto')),button('เริ่มแบบระบุเวลา',() => setEnd('timed')));
+          }
+        }
+        editor.append(controls);
+      }
+      content.append(editor);
+    }
+    if (data.owner) renderSettings(data);
+  }
+
+  function renderSettings(data) {
+    const settings = data.settings;
+    const detail = node('details',null,'merchant-settings-panel');
+    detail.append(node('summary','ตั้งค่าพนักงาน PR และการแจ้งเตือน'));
+    const form = node('form',null,'fields');
+    const minutes = control('number',settings.reminder_minutes);
+    minutes.min = 1;
+    minutes.max = 1440;
+    minutes.required = true;
+    const auto = control('color',settings.auto_color);
+    const timed = control('color',settings.timed_color);
+    const done = control('color',settings.done_color);
+    const group = node('select');
+    group.append(new Option('ยังไม่ได้เลือกกลุ่ม',''),...data.groups.map((item,index) =>
+      new Option('กลุ่มที่ '+(index+1)+' · ผูก '+new Date(item.connected).toLocaleDateString('th-TH',{timeZone:timezone}),item.id)));
+    group.value = settings.admin_target_id || '';
+    const submit = button('บันทึกการตั้งค่า');
+    submit.type = 'submit';
+    form.append(field('เตือนล่วงหน้า (นาที)',minutes),field('สี Auto',auto),field('สีระบุเวลา',timed),
+      field('สีจบรอบ',done),field('กลุ่ม LINE ของแอดมิน',group),submit);
+    form.onsubmit = event => {
+      event.preventDefault();
+      void save('save_pr_settings',{p_minutes:Number(minutes.value),p_auto:auto.value,p_timed:timed.value,p_done:done.value,p_group:group.value || null});
+    };
+    detail.append(form);
+    const unlinked = data.resources.filter(resource => !resource.person);
+    if (unlinked.length) {
+      const resource = node('select');
+      resource.append(...unlinked.map((item,index) => new Option(item.label+' · '+item.name,String(index))));
+      const person = node('select');
+      person.append(new Option('สร้างพนักงานจากรายการนี้',''),...data.people.map(item => new Option(item.name,item.id)));
+      const mapping = node('div',null,'inline-actions');
+      mapping.append(field('รายการจากหมวด PR',resource),field('ใช้ตารางของพนักงาน',person),
+        button('เชื่อมรายการกับพนักงาน',() => {
+          const item = unlinked[Number(resource.value)];
+          void save('save_pr_person',{p_person:person.value || null,p_name:item.name,p_category:item.category,p_resource:item.code});
+        }));
+      detail.append(mapping);
+    }
+    for (const person of data.people) {
+      const row = node('div',null,'inline-actions');
+      const aliases = data.resources.filter(item => item.person === person.id).map(item => item.label+' · '+item.name);
+      row.append(node('span',person.name + ' · ' + (person.linked ? 'ผูก LINE แล้ว' : 'รอผูก LINE') +
+        (aliases.length ? ' · '+aliases.join(', ') : '')),
+      button('สร้างรหัสผูก LINE',() => save('issue_pr_line_code',{p_person:person.id},
+        code => 'ให้ ' + person.name + ' ส่งข้อความในแชตส่วนตัว LINE OA ของร้านภายใน 15 นาที: PR ' + code)));
+      detail.append(row);
+    }
+    content.append(detail);
+  }
+}

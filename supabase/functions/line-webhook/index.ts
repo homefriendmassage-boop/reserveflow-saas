@@ -157,6 +157,16 @@ Deno.serve(async request => {
         await saveCustomerProfile(client, shopId, botId, incoming.source.userId);
         continue;
       }
+      if (command?.startsWith('PR ') && shopId && botId && incoming.source?.userId) {
+        const code = command.slice(3);
+        if (uuid.test(code)) {
+          const linked = await client.rpc('redeem_pr_line_code', {
+            p_code: code, p_shop: shopId, p_bot: botId, p_user: incoming.source.userId
+          });
+          if (linked.error) throw linked.error;
+        }
+        continue;
+      }
       if (command?.startsWith('บัตร ')) {
         const code = command.slice('บัตร '.length);
         if (uuid.test(code)) {

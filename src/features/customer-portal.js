@@ -2,7 +2,7 @@ import { merchantAuthStorage, merchantSessionKey } from './merchant-auth-storage
 import { listMerchantShops } from '../data/supabase-store.js?v=platform-shop-management-43';
 import { bookingPrice } from './booking-pricing.js';
 import { initBookingLiff, submitLiffPayment } from './booking-liff.js?v=friendship-verification';
-import { prepareSlipAttachment } from './customer-slip.js?v=manual-slip-review';
+import { prepareSlipAttachment } from './customer-slip.js?v=pr-schedule';
 import { highlightTable, refreshFloorAvailability, renderFloor, showFloorMessage } from './customer-floor.js?v=next-available-start';
 import { bookingTimeOptions, categoryBookingDate, categorySlotDate, dateAtShop, nextBookingDate, timeAtShop } from './booking-slots.js?v=category-booking-hours';
 import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY } from '../data/supabase-config.js';
@@ -21,6 +21,7 @@ const resourceCards = document.getElementById('bookingResourceCards');
 const customerPhoto = /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/;
 const resourceField = document.getElementById('bookingResourceField');
 let floorLoading = false;
+let prAvailabilityEnabled = false;
 let sending = false;
 let checkingOffer = false;
 const categoryIcons = { table: '🍽️', seat: '💺', staff: '👤', vip: '🚪', ticket: '🎟️' };
@@ -109,6 +110,7 @@ const errorMessages = {
   INVALID_BOOKING_PRICE: 'ร้านยังไม่สามารถรับคำขอในราคานี้',
   BOOKING_RATE_LIMIT: 'เบอร์นี้ส่งคำขอครบ 5 รายการในชั่วโมงนี้แล้ว',
   BOOKING_RESOURCE_IN_USE: 'จุดนี้ยังมีรายการที่ร้านยังไม่ปิด กรุณาเลือกจุดอื่นหรือรอให้ร้านปิดรายการ',
+  PR_SLOT_UNAVAILABLE: 'พนักงานคนนี้มีคิวอยู่ในช่วงที่เลือก กรุณาเลือกพนักงานหรือเวลาอื่น',
   BOOKING_SLOT_TAKEN: 'รายการนี้มีการจองทับช่วงเวลาที่เลือก กรุณาเลือกเวลาอื่น',
   BOOKING_REQUEST_MISMATCH: 'คำขอนี้เคยถูกส่งแล้ว กรุณารีเฟรชหน้าก่อนส่งใหม่'
 };
@@ -174,6 +176,8 @@ function updateEstimate() {
   const validPeriod = !loadingOffers && Boolean(fields.hour.value) && duration > 0 &&
     (fields.hours.disabled || fields.hours.validity.valid);
   endField.value = validPeriod ? end : '—';
+  document.getElementById('bookingPrLocation').classList.toggle('hidden',
+    !(prAvailabilityEnabled && template === 'staff' && resource));
   document.getElementById('bookingSummaryResource').textContent = resource
     ? category.name + ' · ' + resource.name : 'ยังไม่ได้เลือก';
   document.getElementById('bookingSummaryDate').textContent = fields.date.value.split('-').reverse().join('/') || '—';
@@ -457,6 +461,42 @@ async function start() {
     selectionTitle.textContent = mapped ? `เลือก${itemLabel}จากผัง` : `เลือก${category.name.replace(/^จอง/, '')}`;
     selectionHint.textContent = mapped ? 'เลือกวันและจุดบนผัง แล้วกำหนดเวลา ระบบจะตรวจว่าจุดที่เลือกยังว่าง' : 'เลือกวัน เวลา และรายการที่ต้องการจอง';
     if (!quiet) resourceField.classList.toggle('hidden', !resourceCards.classList.contains('hidden'));
+    if (category.template === 'staff' && fields.date.value && fields.hour.value && fields.hours.checkValidity()) {
+      showFloorMessage('',false);
+      if (!quiet) {
+        floorLoading = true;
+        updateEstimate();
+      }
+      try {
+        const {data:available,error} = await client.rpc('pr_available_resources', {
+          ...slotArguments(category),p_hours:Number(fields.hours.value)
+        });
+        if (request !== planRequest || sending || awaitingSlip || error || !Array.isArray(available)) return;
+        prAvailabilityEnabled = true;
+        const open = new Set(available);
+        for (const card of resourceCards.children) {
+          card.disabled = !open.has(card.dataset.code);
+          let availability = card.querySelector('.staff-availability');
+          if (!availability) {
+            availability = document.createElement('small');
+            availability.className = 'staff-availability';
+            card.querySelector('strong')?.after(availability);
+          }
+          availability.textContent = card.disabled ? 'มีคิวในช่วงนี้' : '';
+        }
+        for (const option of fields.resource.options) option.disabled = !open.has(option.value);
+        if (fields.resource.value && !open.has(fields.resource.value)) {
+          fields.resource.value = '';
+          submitStatus.textContent = errorMessages.PR_SLOT_UNAVAILABLE;
+        }
+      } finally {
+        if (request === planRequest) {
+          floorLoading = false;
+          updateEstimate();
+        }
+      }
+      return;
+    }
     if (!mapped || !fields.date.value || !fields.date.checkValidity()
       || !fields.hours.checkValidity()) {
       showFloorMessage('', false);
@@ -717,10 +757,13 @@ async function start() {
       void loadFloor();
       return;
     }
-    if (!liveAvailability) return;
+    if (!liveAvailability && selectedCategory().template !== 'staff') return;
     void syncSelection();
     void loadFloor(true);
   }, 4000);
+  fields.hours.addEventListener('input', () => {
+    if (selectedCategory().template === 'staff') void loadFloor();
+  });
   for (const field of [fields.resource, fields.hours, fields.guests, fields.tickets]) {
     field.addEventListener('input', updateEstimate);
   }
@@ -846,7 +889,7 @@ async function start() {
       editable.forEach(field => { field.disabled = false; });
       if (!awaitingSlip) {
         updateEstimate();
-        if ([errorMessages.BOOKING_SLOT_TAKEN,errorMessages.BOOKING_RESOURCE_IN_USE].includes(submitStatus.textContent)) void loadFloor();
+        if ([errorMessages.BOOKING_SLOT_TAKEN,errorMessages.BOOKING_RESOURCE_IN_USE,errorMessages.PR_SLOT_UNAVAILABLE].includes(submitStatus.textContent)) void loadFloor();
       }
     }
   });
