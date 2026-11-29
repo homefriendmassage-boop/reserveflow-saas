@@ -9,7 +9,7 @@ import { passStatus, passTokenPattern, renderPassDetails } from './booking-pass-
 import { renderDailyReport } from './daily-report.js?v=report-labels-45';
 import { renderPlatformTools, renderShopBusinessTools, showSignupPackages } from './platform-tools.js?v=platform-shop-management-43';
 import { addThunderCheck } from './thunder-slip.js?v=manual-slip-review';
-import { loadPlatformAdmin, renderLineSettings } from './line-settings.js?v=line-group-destinations';
+import { loadPlatformAdmin, renderLineSettings } from './line-settings.js?v=category-line-groups';
 import { renderMerchantTeam } from './merchant-team.js?v=team-slip-credits-1';
 import { renderMerchantSettings } from './merchant-settings.js?v=pr-archived-roster';
 import { bookingTimeOptions, businessDateAtShop, calendarSlotDate, dateAtShop, timeAtShop, prNowSlot } from './booking-slots.js?v=pr-quarter-slots';

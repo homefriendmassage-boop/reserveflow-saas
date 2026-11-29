@@ -289,6 +289,7 @@ export function renderLineSettings(client, container, shopId) {
   status.setAttribute('role', 'status');
   const destinations = element('ul');
   const groupDestinations = element('ul');
+  const categoryGroups = element('div');
   const destinationStatus = element('p');
   destinationStatus.setAttribute('role','status');
   const docs = element('a', 'คู่มือเปิดระบบแจ้งเตือน LINE สำหรับผู้ดูแล');
@@ -296,11 +297,56 @@ export function renderLineSettings(client, container, shopId) {
   codeRow.append(code, copy);
   panel.append(element('summary', 'แจ้งเตือนผ่าน LINE'));
   if (shopChannel) {
-    shopChannel.groupSection.append(element('h4','กลุ่ม LINE ที่เชื่อมแล้ว'),groupDestinations,destinationStatus);
+    shopChannel.groupSection.append(element('h4','กลุ่ม LINE ที่เชื่อมแล้ว'),groupDestinations,destinationStatus,categoryGroups);
     panel.append(shopChannel.section);
   }
   panel.append(help, pair, reload, codeRow, status, destinations, docs);
   container.replaceChildren(panel);
+
+  async function loadCategoryGroups(groups,names) {
+    const heading = element('h4','กลุ่มรับแจ้งเตือนการจองใหม่แยกตามหมวด');
+    const {data:categories,error} = await client.rpc('list_category_line_groups',{p_shop_id:shopId});
+    if (error) {
+      categoryGroups.replaceChildren(heading,element('p',error.code === 'PGRST202'
+        ? 'ต้องอัปเดต SQL 38 ก่อนตั้งค่ากลุ่มรายหมวด' : 'โหลดการตั้งค่ากลุ่มรายหมวดไม่ได้'));
+      return;
+    }
+    const rows = categories.map(category => {
+      const row = element('div');
+      row.className = 'inline-actions';
+      const select = element('select');
+      select.append(new Option(category.template === 'staff'
+        ? 'ค่าเริ่มต้น · ไม่ส่งเข้ากลุ่ม' : 'ค่าเริ่มต้น · ทุกกลุ่มที่เชื่อม','default'),
+        new Option('ไม่ส่งเข้ากลุ่ม','off'),
+        ...groups.map((group,index) => new Option(names?.[group.id] || 'กลุ่ม LINE ' + (index+1),group.id)));
+      select.value = category.mode === 'group' ? category.target_id : category.mode;
+      if (!select.value) select.value = 'off';
+      const save = action('บันทึกกลุ่ม');
+      const feedback = element('span');
+      feedback.setAttribute('role','status');
+      save.onclick = async () => {
+        const value = select.value;
+        const specific = value !== 'default' && value !== 'off';
+        save.disabled = true;
+        select.disabled = true;
+        try {
+          const {error} = await client.rpc('save_category_line_group',{
+            p_shop_id:shopId,p_category_code:category.code,p_mode:specific ? 'group' : value,
+            p_target_id:specific ? value : null
+          });
+          feedback.textContent = error ? 'บันทึกไม่ได้ กรุณาตรวจว่ากลุ่มยังเชื่อมอยู่' : 'บันทึกแล้ว';
+        } catch {
+          feedback.textContent = 'บันทึกไม่ได้ กรุณาลองอีกครั้ง';
+        } finally {
+          save.disabled = false;
+          select.disabled = false;
+        }
+      };
+      row.append(label(category.name,select),save,feedback);
+      return row;
+    });
+    categoryGroups.replaceChildren(heading,...rows);
+  }
 
   async function load() {
     reload.disabled = true;
@@ -358,6 +404,7 @@ export function renderLineSettings(client, container, shopId) {
         (group ? groupRows : otherRows).push(item);
       }
       groupDestinations.replaceChildren(...groupRows);
+      if (shopChannel) await loadCategoryGroups(data.filter(item => item.target_type === 'group'),names);
       destinations.replaceChildren(...otherRows);
       destinationStatus.textContent = shopChannel && !groupRows.length ? 'ยังไม่มีกลุ่ม LINE ที่เชื่อมกับ OA ร้านนี้' : '';
       if (!data.length && !shopChannel) destinations.append(element('li','ยังไม่มีปลายทางที่เชื่อม'));
