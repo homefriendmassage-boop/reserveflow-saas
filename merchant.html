@@ -8,7 +8,7 @@
   <script defer src="./assets/vendor/supabase-js/supabase.js"></script>
   <script defer src="./assets/vendor/qrcodejs/qrcode.min.js"></script>
   <link rel="stylesheet" href="./assets/css/promotion-manager.css?v=inline-promotions">
-  <script type="module" src="./src/features/merchant-portal.js?v=category-line-groups"></script>
+  <script type="module" src="./src/features/merchant-portal.js?v=pr-fixed-rounds"></script>
 </head>
 <body>
 <header>
@@ -173,18 +173,19 @@
           <div class="field"><label for="merchantTableGuests">จำนวนคน</label><input id="merchantTableGuests" type="number" min="1" value="1" required></div>
           <div class="field hidden"><label for="merchantBookingHours">จำนวนชั่วโมง</label><input id="merchantBookingHours" type="number" min="1" value="1" required disabled></div>
           <div class="field hidden"><label for="merchantBookingTickets">จำนวนบัตร</label><input id="merchantBookingTickets" type="number" min="1" value="1" required disabled></div>
-          <div class="field"><label for="merchantTableMode">ช่วงเวลาจอง</label><select id="merchantTableMode"><option value="now">ตอนนี้</option><option value="scheduled">จองล่วงหน้า</option><option value="actual">บันทึกเวลาเริ่มจริง</option></select></div>
+          <div class="field"><label for="merchantTableMode">ช่วงเวลาจอง</label><select id="merchantTableMode"><option value="now">ตอนนี้</option><option value="scheduled">จองล่วงหน้า</option><option value="actual">ระบุเวลาเอง</option></select></div>
           <div class="field hidden"><label for="merchantTableDate">วันที่</label><input id="merchantTableDate" type="date" required disabled></div>
           <div class="field hidden"><label for="merchantTableTime">เวลาเริ่ม</label><select id="merchantTableTime" required disabled></select></div>
           <div class="field hidden"><label for="merchantTableActualTime">เวลาเริ่มจริง</label><input id="merchantTableActualTime" type="time" required disabled></div>
           <div class="field hidden"><label for="merchantPrActualTime">เวลาเริ่มจริง</label><select id="merchantPrActualTime" required disabled></select></div>
+          <div class="field hidden"><label for="merchantPrEndTime">เวลาสิ้นสุด</label><select id="merchantPrEndTime" disabled></select></div>
           <div class="field hidden"><label for="merchantPrMultiplier">อัตราชั่วโมงแรก</label><select id="merchantPrMultiplier" disabled>
             <option value="1">ปกติ</option><option value="2">2 เท่า</option><option value="3">3 เท่า</option>
           </select></div>
           <div class="field hidden"><label for="merchantPrLocation">จองห้อง / โต๊ะ</label><select id="merchantPrLocation" disabled><option value="">รอระบุห้อง/โต๊ะ</option></select></div>
           <div class="field"><label for="merchantTableName">ชื่อผู้จอง (ไม่บังคับ)</label><input id="merchantTableName" maxlength="100"></div>
           <div class="field"><label for="merchantTablePhone">เบอร์โทรศัพท์ (จำเป็นสำหรับ QR รับชำระ)</label><input id="merchantTablePhone" type="tel" maxlength="20"></div>
-          <div class="field"><label for="merchantBookingPayment">วิธีรับชำระ</label><select id="merchantBookingPayment"><option value="transfer">เงินโอน</option><option value="cash">เงินสด</option></select></div>
+          <div class="field"><label for="merchantBookingPayment">วิธีรับชำระ</label><select id="merchantBookingPayment"><option value="transfer">เงินโอน</option><option value="cash">เงินสด</option><option value="deferred">ลงบิลก่อนเก็บทีหลัง</option></select></div>
         </div>
         <p id="merchantPrModeHint" class="sub hidden"></p>
         <p id="merchantBookingPaymentHelp" class="sub">ให้ลูกค้าสแกน QR เพื่อชำระเงินและแนบสลิปบนเครื่องของลูกค้า</p>

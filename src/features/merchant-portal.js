@@ -1,4 +1,4 @@
-import { mountPrSchedule, askPrCancellation } from './pr-schedule.js?v=pr-live-hours';
+import { mountPrSchedule, askPrCancellation } from './pr-schedule.js?v=pr-fixed-rounds';
 import { merchantAuthStorage, merchantSessionKey } from './merchant-auth-storage.js';
 import { mountPromotionForm } from './promotion-form.js?v=offer-price-feedback';
 import { cancelPromotionLogin, resumePromotionLogin } from './promotion-login.js';
@@ -82,6 +82,7 @@ const dateField = byId('merchantTableDate');
 const timeField = byId('merchantTableTime');
 const actualTimeField = byId('merchantTableActualTime');
 const prActualTime = byId('merchantPrActualTime');
+const prEndTime = byId('merchantPrEndTime');
 const prMultiplier = byId('merchantPrMultiplier');
 const prLocation = byId('merchantPrLocation');
 const isPrBooking = () => categoryMenu.selectedOptions[0]?.dataset.template === 'staff';
@@ -136,6 +137,8 @@ const actionErrors = {
   INVALID_CHECK_IN: 'เช็กอินได้ตั้งแต่ 30 นาทีก่อนเริ่มจนถึงก่อนหมดเวลาของรายการที่ยืนยันแล้ว',
   INVALID_TABLE_POSITION: 'ตำแหน่งโต๊ะต้องอยู่ระหว่าง 5 ถึง 95%',
   INVALID_STAFF_ROLE: 'ตรวจ UID และสิทธิ์ที่เลือก หรือบัญชีนี้อาจเป็นเจ้าของร้าน',
+  PR_FIXED_SQL_REQUIRED: 'ต้องอัปเดต SQL 39 ก่อนใช้เวลาสิ้นสุดหรือวิธีลงบิล',
+  INVALID_PR_END: 'เลือกเวลาสิ้นสุดภายใน 5 ชั่วโมงหลังเริ่ม',
   INVALID_SHOP_SETTINGS: 'กรุณาตรวจชื่อร้าน',
   PLATFORM_SHOP_BOOKING_SUSPENDED: 'Superadmin ปิดรับจองออนไลน์ของร้านนี้ กรุณาติดต่อ Superadmin เพื่อเปิดอีกครั้ง',
   MERCHANT_BOOKING_FORBIDDEN: 'บัญชีนี้ไม่มีสิทธิ์จัดการการจองของร้าน'
@@ -159,7 +162,7 @@ function toggleTableSchedule() {
     }
   }
   dateField.dataset.mode = tableMode.value;
-  for (const [field, enabled] of [[dateField,scheduled || actual],[timeField,scheduled],[actualTimeField,actual && !pr],[prActualTime,actual && pr],[prMultiplier,pr],[prLocation,pr]]) {
+  for (const [field, enabled] of [[dateField,scheduled || actual],[timeField,scheduled],[actualTimeField,actual && !pr],[prActualTime,actual && pr],[prEndTime,pr && (actual || scheduled)],[prMultiplier,pr],[prLocation,pr]]) {
     field.disabled = !enabled;
     field.parentElement.classList.toggle('hidden', !enabled);
   }
@@ -170,7 +173,7 @@ function updateTableCapacity() {
   const capacity = Number(tableMenu.selectedOptions[0]?.dataset.capacity) || 100;
   for (const [field, active, max] of [
     [guestField, ['vip','table'].includes(template), Math.min(capacity, 100)],
-    [hoursField, Boolean(template), template === 'seat' ? 6 : 5],
+    [hoursField, Boolean(template) && !(template === 'staff' && tableMode.value === 'now'), template === 'seat' ? 6 : 5],
     [ticketsField, template === 'ticket', Math.min(capacity, 10)]
   ]) {
     field.disabled = !active;
@@ -203,12 +206,40 @@ categoryMenu.addEventListener('change', loadMerchantResources);
 
 timeField.replaceChildren(...bookingTimeOptions());
 prActualTime.replaceChildren(...bookingTimeOptions('00:00','23:45',15));
-prActualTime.addEventListener('change',() => { prActualTime.dataset.touched = 'yes'; });
+function prDurationMinutes() {
+  if (prEndTime.disabled) return null;
+  const hours = Number(hoursField.value);
+  if (!prEndTime.value) return tableMode.value === 'scheduled' || hours > 1 ? hours*60 : null;
+  const start = (tableMode.value === 'actual' ? prActualTime : timeField).value;
+  if (!start) return null;
+  const minutes = time => Number(time.slice(0,2))*60 + Number(time.slice(3));
+  return (minutes(prEndTime.value)-minutes(start)+1440)%1440;
+}
+
+function refreshPrEndTimes() {
+  if (prEndTime.disabled) return;
+  const previous = prEndTime.value;
+  const start = (tableMode.value === 'actual' ? prActualTime : timeField).value;
+  const startMinutes = Number(start.slice(0,2))*60 + Number(start.slice(3));
+  prEndTime.replaceChildren(new Option(tableMode.value === 'actual' ? 'ใช้จำนวนชั่วโมง / เดินเวลา' : 'ใช้จำนวนชั่วโมง',''));
+  for (let duration=15;start && duration<=300;duration+=15) {
+    const end = startMinutes + duration;
+    const clock = String(Math.floor(end/60)%24).padStart(2,'0') + ':' + String(end%60).padStart(2,'0');
+    prEndTime.append(new Option(clock + (end>=1440 ? ' (วันถัดไป)' : ''),clock));
+  }
+  if ([...prEndTime.options].some(option => option.value === previous)) prEndTime.value = previous;
+}
+
+prActualTime.addEventListener('change',() => {
+  prActualTime.dataset.touched = 'yes';
+  updateBookingPayment();
+});
 function bookingCashAmount() {
   const category = categoryMenu.selectedOptions[0]?.dataset;
   if (!category || category.price === undefined) return null;
   const quantity = ['staff','vip','seat'].includes(category.template)
-    ? Number(hoursField.value) : Number((category.template === 'ticket' ? ticketsField : guestField).value);
+    ? category.template === 'staff' ? Math.ceil(prDurationMinutes()/60) || 1 : Number(hoursField.value)
+    : Number((category.template === 'ticket' ? ticketsField : guestField).value);
   if (category.template === 'staff' && Number(prMultiplier.value)>1) {
     return (Math.round(Number(category.price)*100)*(quantity+Number(prMultiplier.value)-1)
       +Math.round(Number(category.serviceFee || 0)*100))/100;
@@ -218,6 +249,8 @@ function bookingCashAmount() {
 }
 function updateBookingPayment() {
   const cash = bookingPayment.value === 'cash';
+  const deferred = bookingPayment.value === 'deferred';
+  refreshPrEndTimes();
   const amount = bookingCashAmount();
   const pr = isPrBooking();
   const modeHint = byId('merchantPrModeHint');
@@ -225,30 +258,33 @@ function updateBookingPayment() {
   if (pr) {
     const [hour,minute] = timeField.value.split(':').map(Number);
     const endHour = (hour + Number(hoursField.value)) % 24;
-    const end = timeField.value && hoursField.value ? String(endHour).padStart(2,'0') + ':' + String(minute).padStart(2,'0') : '';
+    const end = prEndTime.value || (timeField.value && hoursField.value ? String(endHour).padStart(2,'0') + ':' + String(minute).padStart(2,'0') : '');
     modeHint.textContent = {
       now:'เริ่มรอบ Auto จากเวลาปัจจุบัน',
       scheduled:end ? 'กำหนดเวลาสิ้นสุด ' + end + ' น.' : 'เลือกเวลาเริ่มและจำนวนชั่วโมง',
-      actual:'เลือกเวลาเริ่มย้อนหลัง รอบจะเดินต่อจนกดจบ'
+      actual:prDurationMinutes() ? 'กำหนดช่วงเวลาตายตัว · แถบสีเขียว' : 'รอบเดินต่อจนกดจบ · แถบสีเหลือง'
     }[tableMode.value];
   }
   tableSubmit.textContent = cash
     ? amount === 0 ? 'บันทึกการจอง' : 'ยืนยันรับเงินสดและบันทึกจอง'
-    : 'สร้าง QR ให้ลูกค้าชำระ';
+    : deferred ? 'บันทึกการจองและลงบิล' : 'สร้าง QR ให้ลูกค้าชำระ';
   const total = new Intl.NumberFormat('th-TH',{style:'currency',currency:'THB'}).format(amount);
   const roundedStart = isPrBooking() && tableMode.value==='now' && shopMenu.selectedOptions[0]?.dataset.timezone;
   const timeNote = roundedStart ? ' · เวลาเริ่ม ' + timeAtShop(roundedStart,prNowSlot(roundedStart)) + ' น.' : '';
   byId('merchantBookingPaymentHelp').textContent = (cash
     ? amount === 0 ? 'รายการนี้ไม่มียอดชำระ'
       : amount === null ? 'กดยืนยันเมื่อรับเงินสดครบแล้ว' : 'รับเงินสด ' + total + ' ก่อนกดยืนยัน'
-    : 'ให้ลูกค้าสแกน QR เพื่อชำระเงินและแนบสลิปบนเครื่องของลูกค้า') + timeNote;
+    : deferred ? 'ลงบิล ' + total + ' เพื่อเก็บเงินภายหลัง' : 'ให้ลูกค้าสแกน QR เพื่อชำระเงินและแนบสลิปบนเครื่องของลูกค้า') + timeNote;
 }
 bookingPayment.addEventListener('change', updateBookingPayment);
 timeField.addEventListener('change',updateBookingPayment);
+prEndTime.addEventListener('change',updateBookingPayment);
 prMultiplier.addEventListener('change',updateBookingPayment);
 for (const field of [guestField,hoursField,ticketsField]) field.addEventListener('input',updateBookingPayment);
 tableMode.addEventListener('change', () => {
+  prEndTime.value = '';
   toggleTableSchedule();
+  updateTableCapacity();
   updateBookingPayment();
 });
 tableMenu.addEventListener('change', updateTableCapacity);
@@ -321,6 +357,7 @@ function bookingCard(booking, timezone, changeStatus, readSlip, client, refresh,
     formatDate.formatRange(new Date(booking.starts_at), new Date(booking.ends_at)),
     labels[booking.status] || booking.status,
     booking.paid_cash ? 'รับเงินสดแล้ว' : '',
+    booking.deferred ? 'ลงบิลแล้ว · รอเก็บเงิน' : '',
     currentRole === 'staff' ? '' : amount.format(booking.amount)
   ].filter(Boolean).join(' · ');
   const reference = document.createElement('small');
@@ -726,13 +763,15 @@ if (typeof window.supabase?.createClient !== 'function') {
     if (!shop) return;
     bookings.textContent = 'กำลังโหลดรายการจอง…';
     try {
-      const [rows,cash] = await Promise.all([
+      const [rows,cash,deferred] = await Promise.all([
         createSupabaseStore(client,shop.value).getBookings(),
-        counterPaymentRpc(client,'merchant_cash_booking_ids',{p_shop_id:shop.value}).catch(() => [])
+        counterPaymentRpc(client,'merchant_cash_booking_ids',{p_shop_id:shop.value}).catch(() => []),
+        counterPaymentRpc(client,'merchant_deferred_booking_ids',{p_shop_id:shop.value}).catch(() => [])
       ]);
       if (request !== bookingRequest) return;
       const cashIds = new Set(cash || []);
-      displayedBookings = rows.map(row => ({...row,paid_cash:cashIds.has(row.id)}));
+      const deferredIds = new Set(deferred || []);
+      displayedBookings = rows.map(row => ({...row,paid_cash:cashIds.has(row.id),deferred:deferredIds.has(row.id)}));
       const totals = [
         rows.length,
         rows.filter(row => row.status === 'pending_payment').length,
@@ -1037,6 +1076,8 @@ if (typeof window.supabase?.createClient !== 'function') {
   function bookFromPrSchedule({resources,day,time,slot}) {
     if (saving) return;
     prMultiplier.value = '1';
+    prEndTime.value = '';
+    hoursField.value = '1';
     const item = resources.find(resource => resource.category === categoryMenu.value) || resources[0];
     categoryMenu.value = item.category;
     loadMerchantResources();
@@ -1063,6 +1104,7 @@ if (typeof window.supabase?.createClient !== 'function') {
       tableMode.value = 'now';
       toggleTableSchedule();
     }
+    updateTableCapacity();
     updateBookingPayment();
     tableEditor.open = true;
     void loadPrLocations();
@@ -1079,6 +1121,7 @@ if (typeof window.supabase?.createClient !== 'function') {
     const resource = tableMenu.value;
     const template = categoryMenu.selectedOptions[0]?.dataset.template;
     const counter = bookingPayment.value === 'transfer';
+    const deferred = bookingPayment.value === 'deferred';
     if (!counter && currentRole === 'staff' && template === 'seat' && tableMode.value === 'actual') {
       actionStatus.textContent = 'ให้แคชเชียร์หรือแอดมินบันทึกเวลาเริ่มย้อนหลังสำหรับที่นั่ง';
       return;
@@ -1093,6 +1136,7 @@ if (typeof window.supabase?.createClient !== 'function') {
     const bookingTime = (actual ? (isPrBooking() ? prActualTime : actualTimeField) : timeField).value;
     const [hour, minute] = bookingTime.split(':').map(Number);
     const prDetails = isPrBooking() ? {p_location:null,p_multiplier:Number(prMultiplier.value)} : null;
+    const duration = prDetails ? prDurationMinutes() : null;
     const prDayNow = isPrBooking() ? businessDateAtShop(shopMenu.selectedOptions[0].dataset.timezone,
       prNowSlot(shopMenu.selectedOptions[0].dataset.timezone)) : null;
     const payload = {
@@ -1100,7 +1144,9 @@ if (typeof window.supabase?.createClient !== 'function') {
       p_date: scheduled ? calendarSlotDate(dateField.value, timeField.value) : actual ? dateField.value : null,
       p_hour: scheduled || actual ? hour : null, p_minute: scheduled || actual ? minute : null,
       p_guests: guestField.disabled ? null : Number(guestField.value),
-      p_hours: hoursField.disabled ? null : Number(hoursField.value),
+      p_hours: prDetails ? Math.ceil(duration/60) || 1 : hoursField.disabled ? null : Number(hoursField.value),
+      ...(duration ? {p_pr_duration_minutes:duration} : {}),
+      ...(deferred ? {p_pay_later:true} : {}),
       p_tickets: ticketsField.disabled ? null : Number(ticketsField.value),
       p_name: bookingName.value,p_phone:byId('merchantTablePhone').value,
       ...(prDetails && prLocation.value ? {p_pr_room:JSON.parse(prLocation.value)} : {})
@@ -1114,6 +1160,14 @@ if (typeof window.supabase?.createClient !== 'function') {
     const id = pendingBooking.id;
     const shopId = shopMenu.value;
     void runAction(async () => {
+      if (duration || deferred) {
+        try {
+          await counterPaymentRpc(client,'merchant_deferred_booking_ids',{p_shop_id:shopId});
+        } catch (error) {
+          if (error.code === 'PGRST202') throw new Error('PR_FIXED_SQL_REQUIRED');
+          throw error;
+        }
+      }
       const request = { ...payload, p_request_id: id, p_name: payload.p_name.trim() || recipient?.display_name || '' };
       if (counter) {
         const token = prDetails
@@ -1131,7 +1185,7 @@ if (typeof window.supabase?.createClient !== 'function') {
             await counterPaymentRpc(client,'create_merchant_cash_booking',params);
           }
         } catch (error) {
-          const paid = await counterPaymentRpc(client,'merchant_cash_booking_ids',{p_shop_id:shopId}).catch(() => []);
+          const paid = await counterPaymentRpc(client,deferred ? 'merchant_deferred_booking_ids' : 'merchant_cash_booking_ids',{p_shop_id:shopId}).catch(() => []);
           if (!paid?.includes(id)) throw error;
         }
       }
@@ -1143,6 +1197,8 @@ if (typeof window.supabase?.createClient !== 'function') {
       }
       pendingBooking = undefined;
       prMultiplier.value = '1';
+      prEndTime.value = '';
+      if (prDetails) hoursField.value = '1';
       updateBookingPayment();
       bookingName.value = defaultBookingName;
       recipientBookingName = undefined;
@@ -1159,7 +1215,7 @@ if (typeof window.supabase?.createClient !== 'function') {
         return {reloadBooking:true,prDay};
       }
       if (!counter) return {reloadBooking:true};
-    }, counter ? 'สร้าง QR รับชำระแล้ว'
+    }, counter ? 'สร้าง QR รับชำระแล้ว' : deferred ? 'บันทึกการจองและลงบิลแล้ว'
       : cashAmount === 0 ? 'บันทึกการจองแล้ว · ไม่มียอดชำระ' : 'บันทึกการจองและรับเงินสดแล้ว');
   });
 
