@@ -33,6 +33,7 @@ const statuses = {
 };
 const errorMessages = {
   PR_SLOT_UNAVAILABLE:'ช่วงเวลานี้มีคิวของพนักงานคนนี้อยู่แล้ว',
+  PR_INVALID_REMINDER_GROUP:'กรุณาเลือกกลุ่ม LINE ที่เชื่อมกับร้านนี้',
   PR_HAS_OPEN_BOOKINGS:'ยังมีการจองหรือรอบที่เปิดอยู่ กรุณาจบหรือจัดการคิวก่อนนำพนักงานออก',
   PR_LINE_INVALID_USER:'กรอก LINE User ID ที่ขึ้นต้นด้วย U ตามด้วยอักขระ 32 ตัว',
   PR_LINE_ALREADY_LINKED:'LINE User ID นี้ผูกกับ PR คนอื่นในร้านแล้ว',
@@ -121,7 +122,9 @@ export function mountPrSchedule(root, client, shop, timezone) {
       legend.append(marker);
     }
     content.append(legend);
-    if (!data.group_ready) content.append(node('p','เลือกกลุ่ม LINE เพื่อรับข้อความเตือนใกล้หมดเวลาและก่อนถึงคิวถัดไป','sub'));
+    if (!data.group_ready) content.append(node('p',data.person_groups
+      ? 'พนักงานที่ยังไม่ได้เลือกกลุ่ม LINE จะไม่มีการส่งเตือนใกล้หมดเวลาหรือก่อนถึงคิวถัดไป'
+      : 'เลือกกลุ่ม LINE เพื่อรับข้อความเตือนใกล้หมดเวลาและก่อนถึงคิวถัดไป','sub'));
     for (const person of data.people) {
       const rounds = data.rounds.filter(round => round.person === person.id);
       if (person.retired && !rounds.length) continue;
@@ -222,17 +225,23 @@ export function mountPrSchedule(root, client, shop, timezone) {
     const auto = control('color',settings.auto_color);
     const timed = control('color',settings.timed_color);
     const done = control('color',settings.done_color);
-    const group = node('select');
-    group.append(new Option('ยังไม่ได้เลือกกลุ่ม',''),...data.groups.map((item,index) =>
-      new Option(item.name || 'กลุ่มที่ '+(index+1)+' · ผูก '+new Date(item.connected).toLocaleDateString('th-TH',{timeZone:timezone}),item.id)));
-    group.value = settings.admin_target_id || '';
+    function groupSelect(value) {
+      const select = node('select');
+      select.append(new Option('ยังไม่ได้เลือกกลุ่ม',''),...data.groups.map((item,index) =>
+        new Option(item.name || 'กลุ่มที่ '+(index+1)+' · ผูก '+new Date(item.connected).toLocaleDateString('th-TH',{timeZone:timezone}),item.id)));
+      select.value = data.groups.some(item => item.id === value) ? value : '';
+      return select;
+    }
+    const sharedGroup = !data.person_groups ? groupSelect(settings.admin_target_id) : null;
     const submit = button('บันทึกการตั้งค่า');
     submit.type = 'submit';
     form.append(field('เตือนล่วงหน้า (นาที)',minutes),field('สี Auto',auto),field('สีระบุเวลา',timed),
-      field('สีจบรอบ',done),field('กลุ่ม LINE สำหรับเตือนใกล้หมดและคิวถัดไป',group),submit);
+      field('สีจบรอบ',done));
+    if (sharedGroup) form.append(field('กลุ่ม LINE สำหรับเตือนใกล้หมดและคิวถัดไป',sharedGroup));
+    form.append(submit);
     form.onsubmit = event => {
       event.preventDefault();
-      void save('save_pr_settings',{p_minutes:Number(minutes.value),p_auto:auto.value,p_timed:timed.value,p_done:done.value,p_group:group.value || null});
+      void save('save_pr_settings',{p_minutes:Number(minutes.value),p_auto:auto.value,p_timed:timed.value,p_done:done.value,p_group:(sharedGroup ? sharedGroup.value : settings.admin_target_id) || null});
     };
     detail.append(form);
     const activePeople = data.people.filter(item => !item.retired);
@@ -240,15 +249,13 @@ export function mountPrSchedule(root, client, shop, timezone) {
     if (unlinked.length) {
       const resource = node('select');
       resource.append(...unlinked.map((item,index) => new Option(item.label+' · '+item.name,String(index))));
-      const person = node('select');
-      person.append(new Option('สร้างพนักงานจากรายการนี้',''),...activePeople.map(item => new Option(item.name,item.id)));
       const mapping = node('div',null,'inline-actions');
-      mapping.append(field('รายการจากหมวด PR',resource),field('ตาราง PR ที่จะใช้ (คนเดียวกันเท่านั้น)',person),
-        button('เชื่อมรายการกับพนักงาน',() => {
+      mapping.append(field('รายการจากหมวด PR',resource),
+        button('เพิ่มลงในตาราง PR',() => {
           const item = unlinked[Number(resource.value)];
-          void save('save_pr_person',{p_person:person.value || null,p_name:item.name,p_category:item.category,p_resource:item.code});
+          void save('save_pr_person',{p_person:null,p_name:item.name,p_category:item.category,p_resource:item.code});
         }));
-      detail.append(mapping,node('p','ถ้าพนักงานอยู่หมวดเดียว ให้เลือกสร้างพนักงานจากรายการนี้ เลือกชื่อเดิมเฉพาะเมื่อเป็นคนเดียวกันในหลายหมวด','sub'));
+      detail.append(mapping);
     }
     for (const person of activePeople) {
       const row = node('div',null,'inline-actions');
@@ -282,6 +289,14 @@ export function mountPrSchedule(root, client, shop, timezone) {
       };
       manual.append(field('LINE User ID · '+person.name,user),saveUser,test);
       row.append(manual);
+      if (data.person_groups) {
+        const reminders = node('div',null,'inline-actions');
+        const group = groupSelect(person.reminder_target_id);
+        reminders.append(field('กลุ่มเตือนใกล้หมดและคิวถัดไป · '+person.name,group),
+          button('บันทึกกลุ่มเตือน',() => save('save_pr_person_reminder_group',
+            {p_person:person.id,p_group:group.value || null},'บันทึกกลุ่มเตือนแล้ว')));
+        row.append(reminders);
+      }
       if (Object.hasOwn(person,'retired')) {
         if (person.has_link) row.append(button('ยกเลิกผูก LINE',() => {
           if (confirm('หยุดส่งข้อความ LINE ให้ '+person.name+'?')) {
