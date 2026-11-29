@@ -1,4 +1,4 @@
-import { mountPrSchedule, askPrCancellation } from './pr-schedule.js?v=pr-hide-cancelled';
+import { mountPrSchedule, askPrCancellation } from './pr-schedule.js?v=pr-timeline-positions';
 import { merchantAuthStorage, merchantSessionKey } from './merchant-auth-storage.js';
 import { mountPromotionForm } from './promotion-form.js?v=offer-price-feedback';
 import { cancelPromotionLogin, resumePromotionLogin } from './promotion-login.js';
@@ -939,7 +939,7 @@ if (typeof window.supabase?.createClient !== 'function') {
       const editableTemplates = new Map((templateAccess?.data || []).map(row => [row.code,row.editable]));
       for (const category of categories) category.template_editable = editableTemplates.get(category.code);
       if (canEditLayout() && categories.some(category => category.template === 'staff')) {
-        prScheduleView = mountPrSchedule(prSchedule,client,shop.value,shop.dataset.timezone,bookFromPrSchedule,restoreBookingEditor);
+        prScheduleView = mountPrSchedule(prSchedule,client,shop.value,shop.dataset.timezone,bookFromPrSchedule,restoreBookingEditor,{categories,resources});
       }
       const tableCodes = new Set(categories.filter(category => ['table','seat'].includes(category.template)).map(category => category.code));
       shopResources = resources.map(resource => ({ ...resource, table: tableCodes.has(resource.category_code) }));
