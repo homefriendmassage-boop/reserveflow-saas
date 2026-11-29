@@ -594,14 +594,30 @@
 .booking-hour-stepper input { text-align: center; appearance: textfield; }
 .booking-hour-stepper input::-webkit-inner-spin-button { appearance: none; }
 
-.pr-timeline{overflow:auto;margin:14px 0}
-.pr-person-row{min-width:760px}
-.pr-time-axis{display:flex;min-width:650px;margin-left:110px}
-.pr-time-axis span{flex:1;color:var(--muted);font-size:12px}
-.pr-person-row{display:grid;grid-template-columns:110px minmax(650px,1fr);border-top:1px solid var(--line,#dbe2ee)}
-.pr-person-label{display:grid;align-content:center;padding:6px;gap:3px}
-.pr-track{display:grid;align-content:center;gap:3px;padding-block:6px;background:repeating-linear-gradient(to right,transparent 0,transparent calc(8.333% - 1px),#e5eaf3 calc(8.333% - 1px),#e5eaf3 8.333%)}
-.pr-time-bar{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;color:#152039;text-align:left}
+.pr-timeline {
+  --pr-person-width:110px;
+  --pr-quarter-width:54px;
+  --pr-track-width:calc(var(--pr-slot-count)*var(--pr-quarter-width));
+  overflow:auto;
+  margin:14px 0;
+}
+.pr-time-axis,.pr-person-row { width:calc(var(--pr-person-width) + var(--pr-track-width)); }
+.pr-time-axis { display:grid; grid-template-columns:var(--pr-person-width) repeat(var(--pr-slot-count),var(--pr-quarter-width)); }
+.pr-time-axis span { color:var(--muted); font-size:12px; padding:4px 5px; white-space:nowrap; }
+.pr-time-axis .pr-hour-tick { color:var(--ink); font-weight:700; }
+.pr-person-row { display:grid; grid-template-columns:var(--pr-person-width) var(--pr-track-width); border-top:1px solid var(--line,#dbe2ee); }
+.pr-person-label,.pr-axis-label { position:sticky; left:0; z-index:1; background:#fff; border-right:1px solid #dbe2ee; }
+.pr-person-label { display:grid; align-content:center; padding:6px; gap:3px; overflow-wrap:anywhere; }
+.pr-track {
+  display:grid;
+  align-content:center;
+  gap:3px;
+  padding-block:6px;
+  background:
+    repeating-linear-gradient(to right, #becae0 0 1px, transparent 1px calc(var(--pr-quarter-width)*4)),
+    repeating-linear-gradient(to right, #e5eaf3 0 1px, transparent 1px var(--pr-quarter-width));
+}
+.pr-time-bar { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-width:12px; color:#152039; text-align:left; }
 .pr-legend{border-inline-start:8px solid;padding-inline:6px}
 .staff-availability{display:block;color:#903b28}
 .staff-availability:empty{display:none}

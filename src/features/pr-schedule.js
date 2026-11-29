@@ -149,6 +149,8 @@ export function mountPrSchedule(root, client, shop, timezone, openBooking, close
   }
 
   function render(data) {
+    const previousTimeline = content.querySelector('.pr-timeline');
+    const previousScroll = previousTimeline?.scrollLeft;
     const settingsOpen = content.querySelector('.pr-settings')?.open;
     const openPeople = new Set([...content.querySelectorAll('[data-pr-person][open]')].map(card => card.dataset.prPerson));
     content.replaceChildren();
@@ -158,8 +160,16 @@ export function mountPrSchedule(root, client, shop, timezone, openBooking, close
     const right = Date.parse(data.end);
     const settings = data.settings;
     const timeline = node('div',null,'pr-timeline');
+    const quarter = 15 * 60000;
+    const slots = Math.ceil((right-left)/quarter);
+    timeline.dataset.day = date.value;
+    timeline.style.setProperty('--pr-slot-count',String(slots));
     const header = node('div',null,'pr-time-axis');
-    for (let t = left; t < right; t += 2*3600000) header.append(node('span',time(t)));
+    header.append(node('span','พนักงาน PR','pr-axis-label'));
+    for (let index = 0; index < slots; index++) {
+      const label = time(left+index*quarter);
+      header.append(node('span',label,label.endsWith(':00') ? 'pr-hour-tick' : 'pr-quarter-tick'));
+    }
     timeline.append(header);
     const legend = node('div',null,'inline-actions');
     for (const [label,color] of [['Auto',settings.auto_color],['ระบุเวลา',settings.timed_color],['จบรอบ',settings.done_color]]) {
@@ -192,8 +202,8 @@ export function mountPrSchedule(root, client, shop, timezone, openBooking, close
           if (!track || event.target.closest('button')) return;
           const bounds = track.getBoundingClientRect();
           const offset = Math.max(0,Math.min(bounds.width-1,event.clientX-bounds.left));
-          const start = left+Math.floor(offset/bounds.width*(right-left)/900000)*900000;
-          book(timeAtShop(timezone,new Date(start)));
+          const index = Math.floor(offset/bounds.width*slots);
+          book(time(left+index*quarter));
         });
         row.classList.add('pr-can-book');
       }
@@ -209,8 +219,8 @@ export function mountPrSchedule(root, client, shop, timezone, openBooking, close
           editor.scrollIntoView({block:'nearest'});
         });
         bar.classList.add('pr-time-bar');
-        bar.style.marginInlineStart = Math.max(0,(start-left)/(right-left)*100) + '%';
-        bar.style.width = Math.max(3,(actualEnd-start)/(right-left)*100) + '%';
+        bar.style.marginInlineStart = Math.max(0,(start-left)/(slots*quarter)*100) + '%';
+        bar.style.width = Math.max(0,(actualEnd-start)/(slots*quarter)*100) + '%';
         bar.style.backgroundColor = round.stopped ? settings.done_color : round.mode === 'auto'
           ? settings.auto_color : round.mode === 'timed' ? settings.timed_color : '';
         track.append(bar);
@@ -219,6 +229,13 @@ export function mountPrSchedule(root, client, shop, timezone, openBooking, close
       timeline.append(row);
     }
     content.append(timeline);
+    if (previousTimeline?.dataset.day === date.value) {
+      timeline.scrollLeft = previousScroll;
+    } else if (now >= left && now < right) {
+      const axis = timeline.querySelector('.pr-axis-label');
+      const tick = axis.nextElementSibling;
+      timeline.scrollLeft = Math.max(0,Math.floor((now-left)/quarter)*tick.offsetWidth - tick.offsetWidth);
+    }
     if (data.groups.length) {
       const report = node('div',null,'inline-actions');
       const target = node('select');
