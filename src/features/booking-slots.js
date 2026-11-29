@@ -1,7 +1,15 @@
-export function bookingTimeOptions() {
-  return Array.from({ length: 48 }, (_, index) => {
-    const hour = (6 + Math.floor(index / 2)) % 24;
-    const time = String(hour).padStart(2, '0') + (index % 2 ? ':30' : ':00');
+function minutes(time) {
+  const [hour, minute] = time.split(':').map(Number);
+  return 60 * hour + minute;
+}
+
+export function bookingTimeOptions(first = '06:00', last = '05:30') {
+  const start = minutes(first);
+  const end = minutes(last);
+  const span = (end - start + 1440) % 1440;
+  return Array.from({ length: span / 30 + 1 }, (_, index) => {
+    const slot = (start + index * 30) % 1440;
+    const time = String(Math.floor(slot / 60)).padStart(2, '0') + (slot % 60 ? ':30' : ':00');
     return new Option(time, time);
   });
 }
@@ -36,4 +44,19 @@ export function businessDateAtShop(timezone, instant = new Date()) {
 
 export function calendarSlotDate(date, time) {
   return date && time && time < '06:00' ? nextBookingDate(date) : date;
+}
+
+export function categoryBookingDate(timezone, instant, category) {
+  if (!category?.first_start || !category.last_start) return businessDateAtShop(timezone, instant);
+  const date = dateAtShop(timezone, instant);
+  if (category.first_start <= category.last_start || timeAtShop(timezone, instant) > category.last_start) return date;
+  const previous = new Date(date + 'T00:00:00Z');
+  previous.setUTCDate(previous.getUTCDate() - 1);
+  return previous.toISOString().slice(0,10);
+}
+
+export function categorySlotDate(date, time, category) {
+  if (!category?.first_start || !category.last_start) return calendarSlotDate(date, time);
+  return date && time && category.last_start < category.first_start && time < category.first_start
+    ? nextBookingDate(date) : date;
 }

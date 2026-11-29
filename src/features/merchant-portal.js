@@ -10,8 +10,8 @@ import { renderPlatformTools, renderShopBusinessTools, showSignupPackages } from
 import { addThunderCheck } from './thunder-slip.js?v=manual-slip-review';
 import { loadPlatformAdmin, renderLineSettings } from './line-settings.js?v=offer-price-feedback';
 import { renderMerchantTeam } from './merchant-team.js?v=team-slip-credits-1';
-import { renderMerchantSettings } from './merchant-settings.js?v=manual-slip-review';
-import { bookingTimeOptions, businessDateAtShop, calendarSlotDate, dateAtShop, timeAtShop } from './booking-slots.js?v=display-time-only';
+import { renderMerchantSettings } from './merchant-settings.js?v=category-booking-hours';
+import { bookingTimeOptions, businessDateAtShop, calendarSlotDate, dateAtShop, timeAtShop } from './booking-slots.js?v=category-booking-hours';
 import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY } from '../data/supabase-config.js';
 import { createSupabaseStore, listMerchantShops } from '../data/supabase-store.js?v=platform-shop-management-43';
 

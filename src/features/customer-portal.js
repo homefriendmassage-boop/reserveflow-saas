@@ -4,7 +4,7 @@ import { bookingPrice } from './booking-pricing.js';
 import { initBookingLiff, submitLiffPayment } from './booking-liff.js?v=friendship-verification';
 import { prepareSlipAttachment } from './customer-slip.js?v=manual-slip-review';
 import { highlightTable, refreshFloorAvailability, renderFloor, showFloorMessage } from './customer-floor.js?v=next-available-start';
-import { bookingTimeOptions, businessDateAtShop, calendarSlotDate, dateAtShop, nextBookingDate, timeAtShop } from './booking-slots.js?v=display-time-only';
+import { bookingTimeOptions, categoryBookingDate, categorySlotDate, dateAtShop, nextBookingDate, timeAtShop } from './booking-slots.js?v=category-booking-hours';
 import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY } from '../data/supabase-config.js';
 
 const form = document.getElementById('publicBookingForm');
@@ -103,6 +103,7 @@ const errorMessages = {
   BOOKING_QUOTE_MISMATCH: 'กรุณาเริ่มรายการใหม่เพื่อเปิดช่องทางชำระเงิน',
   BOOKING_OPTION_UNAVAILABLE: 'รายการนี้ไม่เปิดให้จองแล้ว กรุณารีเฟรชหน้า',
   INVALID_CAPACITY: 'จำนวนคนหรือจำนวนบัตรเกินที่กำหนด',
+  BOOKING_OUTSIDE_CATEGORY_HOURS: 'เวลานี้อยู่นอกช่วงรับจองของหมวด กรุณาเปิดหน้าจองใหม่แล้วเลือกเวลาอีกครั้ง',
   INVALID_BOOKING_DATE: 'เลือกเวลาในอนาคตและจองล่วงหน้าได้สูงสุด 90 วัน',
   INVALID_BOOKING: 'กรุณาตรวจข้อมูลการจองและใช้เบอร์โทรศัพท์ไทย',
   INVALID_BOOKING_PRICE: 'ร้านยังไม่สามารถรับคำขอในราคานี้',
@@ -373,18 +374,24 @@ async function start() {
     }
   }
   markCategory();
-  fields.hour.replaceChildren(...bookingTimeOptions());
+  function updateTimeOptions() {
+    const category = selectedCategory();
+    const previous = fields.hour.value;
+    fields.hour.replaceChildren(...bookingTimeOptions(category?.first_start ?? undefined, category?.last_start ?? undefined));
+    if ([...fields.hour.options].some(option => option.value === previous)) fields.hour.value = previous;
+  }
+  updateTimeOptions();
   function refreshCustomerSlot() {
     const initial = fields.date.value + ' ' + fields.hour.value;
     const now = new Date();
-    const today = businessDateAtShop(dataCatalogTimezone, now);
+    const today = categoryBookingDate(dataCatalogTimezone, now, selectedCategory());
     const nowDate = dateAtShop(dataCatalogTimezone, now);
     const time = timeAtShop(dataCatalogTimezone, now);
     fields.date.min = today;
     const resetTime = !fields.date.value || fields.date.value < today;
     if (resetTime) fields.date.value = today;
     for (const option of fields.hour.options) {
-      const calendarDate = calendarSlotDate(fields.date.value, option.value);
+      const calendarDate = categorySlotDate(fields.date.value, option.value, selectedCategory());
       option.disabled = calendarDate + 'T' + option.value <= nowDate + 'T' + time;
     }
     let first = [...fields.hour.options].find(option => !option.disabled);
@@ -411,7 +418,7 @@ async function start() {
   function slotArguments(category) {
     const [hour, minute] = fields.hour.value.split(':').map(Number);
     return { p_shop_slug: shopSlug, p_category_code: category.code,
-      p_date: calendarSlotDate(fields.date.value, fields.hour.value), p_hour: hour, p_minute: minute };
+      p_date: categorySlotDate(fields.date.value, fields.hour.value, selectedCategory()), p_hour: hour, p_minute: minute };
   }
 
   let presenceUpdate = Promise.resolve();
@@ -682,6 +689,8 @@ async function start() {
   fields.category.addEventListener('change', () => {
     invalidateOfferCheck();
     markCategory();
+    updateTimeOptions();
+    refreshCustomerSlot();
     updateResources();
     void refreshOffers();
     void syncSelection();
@@ -750,6 +759,7 @@ async function start() {
       submit.classList.remove('hidden');
       fields.category.selectedIndex = 0;
       markCategory();
+      updateTimeOptions();
       fields.hour.value = '';
       refreshCustomerSlot();
       updateResources();
@@ -797,7 +807,7 @@ async function start() {
     const [hour, minute] = fields.hour.value.split(':').map(Number);
     const payload = {
       p_shop_slug: shopSlug, p_category_code: fields.category.value, p_resource_code: fields.resource.value,
-      p_date: calendarSlotDate(fields.date.value, fields.hour.value), p_hour: hour, p_minute: minute,
+      p_date: categorySlotDate(fields.date.value, fields.hour.value, selectedCategory()), p_hour: hour, p_minute: minute,
       p_hours: count(fields.hours), p_guests: count(fields.guests), p_tickets: count(fields.tickets),
       p_name: fields.customerName.value, p_phone: fields.customerPhone.value, p_note: fields.note.value,
       ...(selectedOffer() ? {offer_id:selectedOffer().id} : {})

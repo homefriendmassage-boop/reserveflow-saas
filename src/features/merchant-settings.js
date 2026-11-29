@@ -1,3 +1,4 @@
+import { bookingTimeOptions } from './booking-slots.js?v=category-booking-hours';
 import { isHourlyBooking } from './booking-pricing.js';
 import { renderListResources } from './merchant-list-resources.js?v=payment-drafts-1';
 import { decorTypes, floorGeometry, legacyFloor, sampleTableFloor, starterTemplateFloor, templatePositions } from './floor-design.js?v=floor-template-41';
@@ -66,10 +67,14 @@ export function renderMerchantSettings(container, { categoryContainer, categorie
       const selectedCode = rpc === 'save_merchant_floor_item' ? result || resourceCode : resourceCode;
       await reload();
       const replacement = (section === 'categories' ? categoryContainer : container).querySelector(`[data-section="${section}"]`);
-      if (rpc === 'save_merchant_hour_promotions') {
-        const promotion = [...(replacement?.querySelectorAll('[data-hour-promotions]') || [])]
-          .find(detail => detail.dataset.hourPromotions === args.p_code);
-        if (promotion) promotion.open = true;
+      const detailsKey = {
+        save_merchant_hour_promotions: 'hourPromotions',
+        set_merchant_category_booking_hours: 'bookingHours'
+      }[rpc];
+      if (detailsKey) {
+        const details = [...(replacement?.querySelectorAll('details') || [])]
+          .find(detail => detail.dataset[detailsKey] === args.p_code);
+        if (details) details.open = true;
       }
       const categorySelect = replacement?.querySelector(section === 'resources' ? '[data-list-category]' : '[data-floor-category]');
       if (categorySelect && categoryCode) {
@@ -223,6 +228,37 @@ export function renderMerchantSettings(container, { categoryContainer, categorie
         }, 'categories');
       });
       categoryPanel.append(form);
+      if (category && Object.hasOwn(category, 'first_start')) {
+        const schedule = node('details');
+        schedule.className = 'merchant-settings-panel';
+        schedule.dataset.bookingHours = category.code;
+        const range = category.first_start
+          ? category.first_start.slice(0,5) + '–' + category.last_start.slice(0,5) : 'ทุกเวลา';
+        schedule.append(node('summary', 'เวลารับจอง · ' + category.name + ' · ' + range));
+        const scheduleForm = node('form');
+        scheduleForm.className = 'fields';
+        const first = field(scheduleForm, 'เวลาเริ่มรอบแรก', node('select'));
+        const last = field(scheduleForm, 'เวลาเริ่มรอบสุดท้าย', node('select'));
+        first.replaceChildren(new Option('ทุกเวลา', ''), ...bookingTimeOptions('00:00', '23:30'));
+        last.replaceChildren(new Option('ทุกเวลา', ''), ...bookingTimeOptions('00:00', '23:30'));
+        first.value = category.first_start?.slice(0,5) ?? '';
+        last.value = category.last_start?.slice(0,5) ?? '';
+        first.onchange = last.onchange = () => last.setCustomValidity('');
+        scheduleForm.append(button('บันทึกเวลารับจอง', 'submit'));
+        scheduleForm.onsubmit = event => {
+          event.preventDefault();
+          if (Boolean(first.value) !== Boolean(last.value)) {
+            last.setCustomValidity('เลือกทั้งสองเวลา หรือเลือกทุกเวลาทั้งสองช่อง');
+            last.reportValidity();
+            return;
+          }
+          void persist('set_merchant_category_booking_hours', {
+            p_code: category.code, p_first_start: first.value || null, p_last_start: last.value || null
+          }, 'categories');
+        };
+        schedule.append(scheduleForm, node('p', 'ถ้าเวลารอบสุดท้ายอยู่ก่อนรอบแรก ระบบจะนับเป็นช่วงหลังเที่ยงคืน'));
+        categoryPanel.append(schedule);
+      }
       if (category && isHourlyBooking(category.template)) {
         const detail = node('details');
         detail.className = 'merchant-settings-panel';
