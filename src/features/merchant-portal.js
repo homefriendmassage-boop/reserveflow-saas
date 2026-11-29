@@ -1,4 +1,4 @@
-import { mountPrSchedule, askPrCancellation } from './pr-schedule.js?v=pr-timeline-positions';
+import { mountPrSchedule, askPrCancellation } from './pr-schedule.js?v=pr-card-position-inline';
 import { merchantAuthStorage, merchantSessionKey } from './merchant-auth-storage.js';
 import { mountPromotionForm } from './promotion-form.js?v=offer-price-feedback';
 import { cancelPromotionLogin, resumePromotionLogin } from './promotion-login.js';

@@ -413,8 +413,7 @@ export function mountPrSchedule(root, client, shop, timezone, openBooking, close
       const jobTitles = positions(person);
       const summary = node('summary',null,'pr-person-summary');
       const identity = node('span',null,'pr-person-identity');
-      identity.append(node('strong',person.name));
-      if (jobTitles.length) identity.append(node('small',jobTitles.join(' · '),'pr-person-position'));
+      identity.append(node('strong',[person.name,...jobTitles].join(' · ')));
       summary.append(identity,node('span',person.linked ? 'ผูก LINE แล้ว' : 'รอผูก LINE',
         'pr-person-status' + (person.linked ? ' is-linked' : '')));
       card.append(summary);
