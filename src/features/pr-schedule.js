@@ -47,7 +47,7 @@ function creditHours(round) {
   return elapsed>0 ? Math.ceil(elapsed/3600000) + (Number(round.multiplier) || 1)-1 : 0;
 }
 
-export function askPrCancellation(cancel) {
+export function askPrCancellation(cancel, completed = false) {
   const modal = node('dialog',null,'pr-cancel-dialog');
   const form = node('form');
   form.method = 'dialog';
@@ -62,7 +62,9 @@ export function askPrCancellation(cancel) {
   confirm.type = 'submit';
   confirm.classList.replace('soft','danger');
   actions.append(button('กลับ',() => modal.close()),confirm);
-  form.append(title,field('เหตุผลที่แจ้งพนักงาน',reason),actions);
+  form.append(title);
+  if (completed) form.append(node('p','การยกเลิกรอบที่จบแล้วจะหักชั่วโมงรอบนี้ออกจากยอดรายวัน','sub'));
+  form.append(field('เหตุผลที่แจ้งพนักงาน',reason),actions);
   form.onsubmit = event => {
     event.preventDefault();
     if (!reason.value.trim()) {
@@ -221,7 +223,7 @@ export function mountPrSchedule(root, client, shop, timezone, openBooking, close
         bar.classList.add('pr-time-bar');
         bar.style.marginInlineStart = Math.max(0,(start-left)/(slots*quarter)*100) + '%';
         bar.style.width = Math.max(0,(actualEnd-start)/(slots*quarter)*100) + '%';
-        bar.style.backgroundColor = round.stopped ? settings.done_color : round.mode === 'auto'
+        bar.style.backgroundColor = round.status==='cancelled' ? '#e5e7eb' : round.stopped ? settings.done_color : round.mode === 'auto'
           ? settings.auto_color : round.mode === 'timed' ? settings.timed_color : '';
         track.append(bar);
       }
@@ -257,10 +259,16 @@ export function mountPrSchedule(root, client, shop, timezone, openBooking, close
       editor.append(node('summary',person.name + ' · ' + time(round.started || round.start) + ' · ' +
         (round.location || 'รอระบุห้อง/โต๊ะ')));
       const end = round.stopped || round.planned || (!round.started && round.end);
-      editor.append(node('p',(round.stopped ? 'จบรอบ' : round.started ? 'กำลังทำงาน' : (statuses[round.status] || round.status)) +
+      editor.append(node('p',(round.status==='cancelled' ? 'ยกเลิกแล้ว' : round.stopped ? 'จบรอบ' : round.started ? 'กำลังทำงาน' : (statuses[round.status] || round.status)) +
         ' · ' + (end ? 'ถึง ' + time(end) : 'รอแอดมินกดจบ') + ' · ลงจองโดย ' + round.created_by));
-      if (round.stopped) {
-        editor.append(node('p','รอบนี้ ' + creditHours(round) + ' ชม.'));
+      if (round.status==='cancelled') {
+        if (round.cancellation_reason) editor.append(node('p','เหตุผล · '+round.cancellation_reason));
+      } else if (round.stopped || round.status==='completed') {
+        if (round.stopped) editor.append(node('p','รอบนี้ ' + creditHours(round) + ' ชม.'));
+        const cancel = button('ยกเลิกรอบที่จบแล้ว',() => askPrCancellation(reason =>
+          save('cancel_pr_booking',{p_booking:round.id,p_reason:reason},'ยกเลิกการจองแล้ว'),true));
+        cancel.classList.replace('soft','danger');
+        editor.append(cancel);
       } else {
         if (round.started && round.live_next &&
           Date.parse(round.live_next) - now <= settings.reminder_minutes*60000) {

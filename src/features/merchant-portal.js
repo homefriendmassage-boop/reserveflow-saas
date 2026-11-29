@@ -1,10 +1,10 @@
-import { mountPrSchedule, askPrCancellation } from './pr-schedule.js?v=pr-whole-hour-extension';
+import { mountPrSchedule, askPrCancellation } from './pr-schedule.js?v=pr-booking-context';
 import { merchantAuthStorage, merchantSessionKey } from './merchant-auth-storage.js';
 import { mountPromotionForm } from './promotion-form.js?v=offer-price-feedback';
 import { cancelPromotionLogin, resumePromotionLogin } from './promotion-login.js';
 import { bookingPrice } from './booking-pricing.js';
 import { counterPaymentRpc, openMerchantCounterPayment } from './counter-payment.js?v=customer-qr-handoff';
-import { editBookingRecipient, renderBookingHistory } from './merchant-booking-tools.js?v=merchant-tools-1';
+import { editBookingRecipient, renderBookingHistory } from './merchant-booking-tools.js?v=pr-booking-context';
 import { passStatus, passTokenPattern, renderPassDetails } from './booking-pass-details.js?v=display-time-only';
 import { renderDailyReport } from './daily-report.js?v=report-labels-45';
 import { renderPlatformTools, renderShopBusinessTools, showSignupPackages } from './platform-tools.js?v=platform-shop-management-43';
@@ -62,6 +62,7 @@ const bookingEditorHome = tableEditor.parentNode;
 const bookingEditorAnchor = tableEditor.nextElementSibling;
 const actionStatusAnchor = actionStatus.nextElementSibling;
 let prScheduleView;
+let defaultBookingName = '';
 
 function restoreBookingEditor() {
   if (tableEditor.parentNode === bookingEditorHome) return;
@@ -235,6 +236,7 @@ tableMenu.addEventListener('change', updateTableCapacity);
 function showLogin(message = '') {
   restoreBookingEditor();
   prScheduleView = undefined;
+  defaultBookingName = '';
   passPanel.classList.add('hidden');
   byId('platformAdmin').classList.add('hidden');
   byId('platformShopList').replaceChildren();
@@ -534,7 +536,14 @@ if (typeof window.supabase?.createClient !== 'function') {
     addShop.focus();
   };
 
-  const recipientPicker = editBookingRecipient(client, byId('merchantBookingRecipient'));
+  const bookingName = byId('merchantTableName');
+  let recipientBookingName;
+  const recipientPicker = editBookingRecipient(client,byId('merchantBookingRecipient'),name => {
+    if (!bookingName.value.trim() || [defaultBookingName,recipientBookingName].includes(bookingName.value)) {
+      bookingName.value = name;
+      recipientBookingName = name;
+    }
+  });
   const passFeedback = byId('merchantPassStatus');
   const passDetails = byId('merchantPassDetails');
   const passConfirm = byId('merchantPassConfirm');
@@ -902,6 +911,8 @@ if (typeof window.supabase?.createClient !== 'function') {
     tableMenu.replaceChildren();
     tableSubmit.disabled = true;
     tableForm.reset();
+    bookingName.value = defaultBookingName;
+    recipientBookingName = undefined;
     updateBookingPayment();
     toggleTableSchedule();
     dateField.value = businessDateAtShop(shop.dataset.timezone);
@@ -964,34 +975,27 @@ if (typeof window.supabase?.createClient !== 'function') {
     }
   }
 
-  let locationRequest = 0;
-  async function loadPrLocations() {
-    const request = ++locationRequest;
-    if (!isPrBooking() || !shopMenu.value) return;
-    const zone = shopMenu.selectedOptions[0].dataset.timezone;
-    const mode = tableMode.value;
-    const day = mode === 'now' ? businessDateAtShop(zone,prNowSlot(zone)) : dateField.value;
-    if (!day) return;
-    const local = new Date(day+'T00:00:00Z');
-    if (mode === 'actual' && prActualTime.value<'06:00') local.setUTCDate(local.getUTCDate()-1);
-    const prDay = local.toISOString().slice(0,10);
-    const key = shopMenu.value + ':' + prDay;
-    if (prLocation.dataset.key !== key) {
-      prLocation.replaceChildren(new Option('รอระบุห้อง/โต๊ะ',''));
-      prLocation.dataset.key = key;
-    }
-    const {data,error} = await client.rpc('list_pr_booking_locations',{p_shop:shopMenu.value,p_day:prDay});
-    if (request !== locationRequest) return;
+  function loadPrLocations() {
+    if (!isPrBooking()) return;
     const previous = prLocation.value;
-    prLocation.replaceChildren(new Option('รอระบุห้อง/โต๊ะ',''));
-    if (!error && Array.isArray(data)) {
-      prLocation.append(...data.map(room => new Option(room.name+' · '+room.start,room.id)));
-      if (data.some(room => room.id === previous)) prLocation.value = previous;
+    const shop = shopMenu.value;
+    const options = [new Option('รอระบุห้อง/โต๊ะ','')];
+    for (const category of categoryMenu.options) {
+      if (!['table','seat','vip'].includes(category.dataset.template)) continue;
+      const rooms = shopResources.filter(room => room.category_code===category.value && room.display?.archived!==true);
+      if (!rooms.length) continue;
+      const group = document.createElement('optgroup');
+      group.label = category.textContent;
+      group.append(...rooms.map(room => new Option(room.name,JSON.stringify({category:category.value,code:room.code}))));
+      options.push(group);
     }
+    prLocation.replaceChildren(...options);
+    if (prLocation.dataset.shop===shop && [...prLocation.options].some(option => option.value===previous)) {
+      prLocation.value = previous;
+    }
+    prLocation.dataset.shop = shop;
   }
-  for (const control of [categoryMenu,tableMode,dateField,prActualTime,tableMenu]) {
-    control.addEventListener('change',() => { void loadPrLocations(); });
-  }
+  categoryMenu.addEventListener('change',loadPrLocations);
 
   function bookFromPrSchedule({resources,day,time,slot}) {
     if (saving) return;
@@ -1051,7 +1055,7 @@ if (typeof window.supabase?.createClient !== 'function') {
     const bookingDay = dateField.value;
     const bookingTime = (actual ? (isPrBooking() ? prActualTime : actualTimeField) : timeField).value;
     const [hour, minute] = bookingTime.split(':').map(Number);
-    const prDetails = isPrBooking() ? {p_location:prLocation.value || null,p_multiplier:Number(prMultiplier.value)} : null;
+    const prDetails = isPrBooking() ? {p_location:null,p_multiplier:Number(prMultiplier.value)} : null;
     const prDayNow = isPrBooking() ? businessDateAtShop(shopMenu.selectedOptions[0].dataset.timezone,
       prNowSlot(shopMenu.selectedOptions[0].dataset.timezone)) : null;
     const payload = {
@@ -1061,7 +1065,8 @@ if (typeof window.supabase?.createClient !== 'function') {
       p_guests: guestField.disabled ? null : Number(guestField.value),
       p_hours: hoursField.disabled ? null : Number(hoursField.value),
       p_tickets: ticketsField.disabled ? null : Number(ticketsField.value),
-      p_name: byId('merchantTableName').value, p_phone: byId('merchantTablePhone').value
+      p_name: bookingName.value,p_phone:byId('merchantTablePhone').value,
+      ...(prDetails && prLocation.value ? {p_pr_room:JSON.parse(prLocation.value)} : {})
     };
     const recipient = recipientPicker.recipient;
     const cashAmount = counter ? null : bookingCashAmount();
@@ -1102,7 +1107,8 @@ if (typeof window.supabase?.createClient !== 'function') {
       pendingBooking = undefined;
       prMultiplier.value = '1';
       updateBookingPayment();
-      byId('merchantTableName').value = '';
+      bookingName.value = defaultBookingName;
+      recipientBookingName = undefined;
       byId('merchantTablePhone').value = '';
       recipientPicker.reset();
       if (counter && tableEditor.parentNode !== bookingEditorHome) {
@@ -1136,6 +1142,12 @@ if (typeof window.supabase?.createClient !== 'function') {
         }
         return;
       }
+      const user = data.session.user;
+      const line = user.identities?.find(identity => ['custom:line-manual','custom:line'].includes(identity.provider));
+      const profile = line?.identity_data || (['custom:line-manual','custom:line'].includes(user.app_metadata?.provider)
+        ? user.user_metadata : null);
+      const name = profile?.name || profile?.full_name || profile?.display_name || profile?.displayName;
+      defaultBookingName = typeof name === 'string' ? name.trim().slice(0,100) : '';
       if (resumePromotionLogin()) return;
       if (haveScan()) {
         login.classList.add('hidden');

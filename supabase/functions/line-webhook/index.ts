@@ -14,6 +14,7 @@ async function verifyLineSignature(body: string, signature: string, secret: stri
 }
 
 type LineEvent = {
+  timestamp?: number;
   type?: string;
   message?: { type?: string; text?: string };
   source?: { type?: string; userId?: string; groupId?: string };
@@ -155,6 +156,9 @@ Deno.serve(async request => {
         && incoming.source?.type === 'user' ? incoming.message.text?.trim() : null;
       if (command === 'ลงทะเบียนลูกค้า' && shopId && botId && incoming.source?.userId) {
         await saveCustomerProfile(client, shopId, botId, incoming.source.userId);
+        await client.rpc('note_shop_line_chat',{
+          p_shop_id:shopId,p_bot:botId,p_user:incoming.source.userId,p_at:null
+        });
         continue;
       }
       if (command?.startsWith('PR ') && shopId && botId && incoming.source?.userId) {
@@ -181,7 +185,21 @@ Deno.serve(async request => {
         continue;
       }
       const pairing = getLinePairing(event);
-      if (!pairing) continue;
+      if (!pairing) {
+        if (shopId && botId && incoming.type === 'message' && incoming.source?.type === 'user'
+          && incoming.source.userId) {
+          const timestamp = incoming.timestamp;
+          const noted = await client.rpc('note_shop_line_chat',{
+            p_shop_id:shopId,p_bot:botId,p_user:incoming.source.userId,
+            p_at:typeof timestamp === 'number' && Number.isFinite(timestamp) ?
+              new Date(timestamp).toISOString() : null
+          });
+          if (!noted.error && noted.data === true) {
+            await saveCustomerProfile(client,shopId,botId,incoming.source.userId).catch(() => {});
+          }
+        }
+        continue;
+      }
       const result = shopId
         ? await client.rpc('redeem_scoped_line_pairing', { ...pairing, p_shop_id: shopId, p_bot_id: botId })
         : await client.rpc('redeem_line_pairing', pairing);
