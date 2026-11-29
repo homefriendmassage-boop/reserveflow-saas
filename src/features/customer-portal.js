@@ -4,7 +4,7 @@ import { bookingPrice } from './booking-pricing.js';
 import { initBookingLiff, submitLiffPayment } from './booking-liff.js?v=friendship-verification';
 import { prepareSlipAttachment } from './customer-slip.js?v=pr-schedule';
 import { highlightTable, refreshFloorAvailability, renderFloor, showFloorMessage } from './customer-floor.js?v=next-available-start';
-import { bookingTimeOptions, categoryBookingDate, categorySlotDate, dateAtShop, nextBookingDate, timeAtShop } from './booking-slots.js?v=category-booking-hours';
+import { bookingTimeOptions, categoryBookingDate, categorySlotDate, dateAtShop, nextBookingDate, timeAtShop } from './booking-slots.js?v=pr-quarter-slots';
 import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY } from '../data/supabase-config.js';
 
 const form = document.getElementById('publicBookingForm');
@@ -381,7 +381,8 @@ async function start() {
   function updateTimeOptions() {
     const category = selectedCategory();
     const previous = fields.hour.value;
-    fields.hour.replaceChildren(...bookingTimeOptions(category?.first_start ?? undefined, category?.last_start ?? undefined));
+    fields.hour.replaceChildren(...bookingTimeOptions(category?.first_start ?? undefined,
+      category?.last_start ?? (category?.template === 'staff' ? '05:45' : undefined), category?.template === 'staff' ? 15 : 30));
     if ([...fields.hour.options].some(option => option.value === previous)) fields.hour.value = previous;
   }
   updateTimeOptions();

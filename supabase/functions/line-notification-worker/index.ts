@@ -12,34 +12,66 @@ function fixedTimeMatch(expected: string, supplied: string) {
   return difference === 0;
 }
 
-async function availableBookingQr(payload: Record<string, string>) {
+async function availableBookingMedia(payload: Record<string, string>) {
   if (payload.notification_stage === 'pending') return undefined;
-  const qr = new URL('/functions/v1/promotion-qr', Deno.env.get('SUPABASE_URL')!);
-  if (qr.protocol !== 'https:') return undefined;
-  qr.searchParams.set('booking',payload.pass_token);
-  try {
-    const response = await fetch(qr, { redirect:'error', signal:AbortSignal.timeout(2500) });
-    const available = response.ok && response.headers.get('content-type')?.split(';')[0] === 'image/png';
-    await response.body?.cancel();
-    if (available) return qr.href;
-    console.warn('Booking QR unavailable for Flex',{status:response.status});
-  } catch {
-    console.warn('Booking QR preview failed for Flex');
+  const media = new URL('/functions/v1/promotion-qr', Deno.env.get('SUPABASE_URL')!);
+  if (media.protocol !== 'https:') return undefined;
+  const modes = payload.category_template === 'staff' ? ['booking','photo','verify'] : ['booking'];
+  for (const mode of modes) {
+    media.search = '';
+    media.searchParams.set(mode,payload.pass_token);
+    try {
+      const response = await fetch(media,{redirect:'error',signal:AbortSignal.timeout(2500)});
+      const mediaType = response.headers.get('content-type')?.split(';')[0];
+      const available = response.ok && (mode !== 'photo' ? mediaType === 'image/png'
+        : /^image\/(?:png|jpeg)$/.test(mediaType || ''));
+      await response.body?.cancel();
+      if (available) return media.href;
+    } catch {
+      console.warn('Booking image unavailable for Flex',{mode});
+    }
   }
   return undefined;
 }
 
 function lineMessage(kind: string, payload: Record<string, string>, site: string, qrUrl?: string) {
   if (kind === 'pr_round') {
+    if (payload.event === 'cancelled') {
+      return {type:'text',text:['ยกเลิกการจอง PR · '+payload.person,payload.shop,
+        'เวลา · '+payload.start,'เหตุผล · '+payload.reason].filter(Boolean).join('\n')};
+    }
+    if (payload.event === 'hours_report') {
+      const totals = payload.totals as unknown as {name:string,hours:number}[];
+      const lines = Array.isArray(totals) ? totals : [];
+      const rows = lines.map(person => ({
+        type:'box',layout:'horizontal',contents:[
+          {type:'text',text:person.name,wrap:true,flex:3,color:'#172A43',size:'sm'},
+          {type:'text',text:person.hours+' ชม.',align:'end',weight:'bold',flex:2,color:'#12715A',size:'sm'}
+        ]
+      }));
+      return {type:'flex',altText:'สรุปชั่วโมง PR · '+payload.date,contents:{
+        type:'bubble',size:'mega',
+        header:{type:'box',layout:'vertical',paddingAll:'20px',backgroundColor:'#172A43',spacing:'sm',contents:[
+          {type:'text',text:'สรุปชั่วโมง PR',color:'#FFFFFF',weight:'bold',size:'lg'},
+          {type:'text',text:payload.shop+' · '+payload.date,color:'#DCE6F5',size:'sm',wrap:true}
+        ]},
+        body:{type:'box',layout:'vertical',spacing:'md',contents:rows.length ? rows :
+          [{type:'text',text:'ไม่มีพนักงานในกลุ่มสำหรับวันทำการนี้',wrap:true,size:'sm'}]}
+      }};
+    }
     const openEnded = payload.end === 'รอแอดมินกดจบ';
     const titles: Record<string,string> = {
       test:'ทดสอบแจ้งเตือน PR', confirmed:'ยืนยันการจอง PR', location:'อัปเดตห้อง / โต๊ะ',
-      started:openEnded ? 'เริ่มรอบ Auto' : 'เริ่มรอบ PR', extended:'ต่อเวลารอบ PR',
+      started:payload.mode === 'auto' || openEnded ? 'เริ่มรอบ Auto' : 'เริ่มรอบ PR', extended:'ต่อเวลารอบ PR',
       near_end:'ใกล้หมดเวลา', next_queue:'PR มีคิวถัดไป', done:'จบรอบ PR'
     };
-    const accent = payload.event === 'done' ? '#53E6A9'
+    const accent = /^#[0-9A-Fa-f]{6}$/.test(payload.accent || '') ? payload.accent : payload.event === 'done' ? '#53E6A9'
       : ['confirmed','location','test'].includes(payload.event) ? '#AFC7FF'
       : payload.event === 'extended' ? '#FFA5C7' : '#FFCE45';
+    const rgb = [1,3,5].map(index => parseInt(accent.slice(index,index+2),16));
+    const brightness = (rgb[0]*299+rgb[1]*587+rgb[2]*114)/1000;
+    const headerText = brightness>=150 ? '#171510' : '#FFFFFF';
+    const readableAccent = brightness>=115 ? accent : '#F8FAFC';
     const title = titles[payload.event] || 'ตาราง PR';
     const text = (value: string, color: string, size: string, bold = false) => ({
       type:'text', text:value, color, size, wrap:true, ...(bold ? {weight:'bold'} : {})
@@ -51,20 +83,18 @@ function lineMessage(kind: string, payload: Record<string, string>, site: string
     const pair = (...contents: ReturnType<typeof field>[]) => ({
       type:'box',layout:'horizontal',spacing:'md',contents
     });
-    const duration = (value: string) => {
-      const minutes = Math.max(0, Math.floor(Number(value) || 0));
-      return Math.floor(minutes / 60) + ' ชม. ' + (minutes % 60) + ' นาที';
-    };
+    const duration = (hours: string, legacy: string) =>
+      (hours == null ? Math.ceil((Number(legacy) || 0)/60) : Number(hours)) + ' ชม.';
     const body = [pair(field('พนักงาน PR',payload.person || '—'),
       ...(payload.event === 'test' ? [] : [field('ห้อง / โต๊ะ',payload.location || 'รอระบุห้อง/โต๊ะ')]))];
     if (payload.start || payload.end) {
-      body.push(pair(field('เวลาเริ่ม',payload.start || '—',accent,'md'),
-        field('เวลาสิ้นสุด',payload.end || '—',accent,openEnded ? 'xs' : 'md')));
+      body.push(pair(field('เวลาเริ่ม',payload.start || '—',readableAccent,'md'),
+        field('เวลาสิ้นสุด',payload.end || '—',readableAccent,openEnded ? 'xs' : 'md')));
     }
-    if (payload.next_start) body.push(pair(field('คิวถัดไป',payload.next_start,accent,'md')));
+    if (payload.next_start) body.push(pair(field('คิวถัดไป',payload.next_start,readableAccent,'md')));
     if (payload.event === 'done') {
-      body.push(pair(field('ชั่วโมงรอบนี้',duration(payload.round_minutes),accent,'md'),
-        field('รวมวันทำการ',duration(payload.day_minutes),accent,'md')));
+      body.push(pair(field('ชั่วโมงรอบนี้',duration(payload.round_hours,payload.round_minutes),readableAccent,'md'),
+        field('รวมวันทำการ',duration(payload.day_hours,payload.day_minutes),readableAccent,'md')));
     }
     const footer = [
       payload.creator && text('ลงจองโดย · '+payload.creator,'#A7A5A1','xs'),
@@ -74,8 +104,8 @@ function lineMessage(kind: string, payload: Record<string, string>, site: string
       type:'flex',altText:[title,payload.person,payload.shop].filter(Boolean).join(' · ').slice(0,400),
       contents:{
         type:'bubble',
-        header:{type:'box',layout:'vertical',backgroundColor:'#251D13',paddingAll:'16px',spacing:'xs',
-          contents:[text(payload.shop || 'ReserveFlow',accent,'xs',true),text(title,accent,'lg',true)]},
+        header:{type:'box',layout:'vertical',backgroundColor:accent,paddingAll:'16px',spacing:'xs',
+          contents:[text(payload.shop || 'ReserveFlow',headerText,'xs',true),text(title,headerText,'lg',true)]},
         body:{type:'box',layout:'vertical',backgroundColor:'#171510',paddingAll:'16px',spacing:'lg',contents:body},
         ...(footer.length ? {footer:{type:'box',layout:'vertical',backgroundColor:'#201B13',
           paddingAll:'12px',spacing:'xs',contents:footer}} : {})
@@ -84,6 +114,9 @@ function lineMessage(kind: string, payload: Record<string, string>, site: string
   }
   if (kind === 'booking_pass') {
     const pending = payload.notification_stage === 'pending';
+    const staff = payload.category_template === 'staff';
+    const title = staff ? 'จอง '+payload.item+' · '+(pending ? 'รอยืนยัน' : 'ยืนยันการจอง')
+      : pending ? 'รับรายการจองแล้ว · รอยืนยัน' : 'บัตรจอง · ยืนยันแล้ว';
     const statusColor = pending ? '#8A4B08' : '#17634A';
     const link = new URL('booking-pass.html', site);
     link.hash = payload.pass_token;
@@ -103,11 +136,11 @@ function lineMessage(kind: string, payload: Record<string, string>, site: string
     const savings = Number(payload.package_savings);
     const benefit = payload.package_gift ? payload.package_gift + ' · รับคูปองหลังเช็กอิน'
       : savings > 0 ? 'ส่วนลด ' + new Intl.NumberFormat('th-TH',{style:'currency',currency:'THB'}).format(savings) : '';
-    return { type: 'flex', altText: (pending ? 'รับรายการจองแล้ว · รอยืนยัน · ' : 'ยืนยันการจองแล้ว · ') + payload.shop, contents: {
+    return { type: 'flex', altText: (title+' · '+payload.shop).slice(0,400), contents: {
       type: 'bubble', size: 'mega',
       header: { type: 'box', layout: 'vertical', paddingAll: '20px', spacing: 'sm', backgroundColor: statusColor, contents: [
         { type: 'text', text: 'ReserveFlow', color: '#DBE4FF', size: 'xs', weight: 'bold' },
-        { type: 'text', text: pending ? 'รับรายการจองแล้ว · รอยืนยัน' : 'บัตรจอง · ยืนยันแล้ว', color: '#FFFFFF', size: 'xl', weight: 'bold', wrap: true },
+        { type: 'text', text: title, color: '#FFFFFF', size: 'xl', weight: 'bold', wrap: true },
         { type: 'text', text: payload.shop, color: '#EBEFFF', size: 'sm', wrap: true }
       ] },
       body: { type: 'box', layout: 'vertical', spacing: 'md', contents: [
@@ -124,7 +157,7 @@ function lineMessage(kind: string, payload: Record<string, string>, site: string
       ...(!pending && qrUrl ? { hero: { type:'image', url:qrUrl, size:'full', aspectRatio:'1:1', aspectMode:'fit' } } : {}),
       footer: { type: 'box', layout: 'vertical', contents: [
         { type: 'button', style: 'primary', color: statusColor, action: {
-          type: 'uri', label: pending || qrUrl ? 'เปิดบัตรจอง' : 'เปิดบัตรและ QR เข้างาน', uri: link.href
+          type: 'uri', label: staff ? (pending ? 'ดูรายละเอียดการจอง' : 'แสดง QR เช็กอินเข้าใช้บริการ') : pending || qrUrl ? 'เปิดบัตรจอง' : 'เปิดบัตรและ QR เข้างาน', uri: link.href
         } }
       ] }
     } };
@@ -257,7 +290,7 @@ Deno.serve(async request => {
     let delivered = false;
     try {
       if (accessToken) {
-        const qrUrl = job.kind === 'booking_pass' ? await availableBookingQr(job.payload) : undefined;
+        const qrUrl = job.kind === 'booking_pass' ? await availableBookingMedia(job.payload) : undefined;
         const response = await fetch('https://api.line.me/v2/bot/message/push', {
           method: 'POST',
           headers: {

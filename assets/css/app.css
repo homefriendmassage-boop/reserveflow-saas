@@ -636,3 +636,8 @@
 .pr-person-label .btn { justify-self:start; min-height:32px; }
 .pr-booking-slot:empty { display:none; }
 .pr-booking-slot > details { scroll-margin-top:86px; }
+
+.pr-cancel-dialog { border:0; border-radius:14px; width:min(460px,calc(100% - 32px)); padding:20px; color:var(--ink); }
+.pr-cancel-dialog::backdrop { background:#11182780; }
+.pr-cancel-dialog .inline-actions { margin-top:12px; }
+.pr-cancel-dialog textarea { min-height:100px; }
