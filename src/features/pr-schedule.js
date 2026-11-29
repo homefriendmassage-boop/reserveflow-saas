@@ -183,8 +183,15 @@ export function mountPrSchedule(root, client, shop, timezone, openBooking, close
     if (!data.group_ready) content.append(node('p',data.person_groups
       ? 'พนักงานที่ยังไม่ได้เลือกกลุ่ม LINE จะไม่มีการส่งเตือนใกล้หมดเวลาหรือก่อนถึงคิวถัดไป'
       : 'เลือกกลุ่ม LINE เพื่อรับข้อความเตือนใกล้หมดเวลาและก่อนถึงคิวถัดไป','sub'));
+    const firstListing = new Map();
+    data.resources.forEach((resource,index) => {
+      if (resource.person && !firstListing.has(resource.person)) firstListing.set(resource.person,{...resource,index});
+    });
+    const orderedPeople = [...data.people].sort((a,b) =>
+      (firstListing.get(a.id)?.index ?? Infinity)-(firstListing.get(b.id)?.index ?? Infinity) ||
+        a.name.localeCompare(b.name,'th'));
     const visibleRounds = data.rounds.filter(round => round.status !== 'cancelled');
-    for (const person of data.people) {
+    for (const person of orderedPeople) {
       const rounds = visibleRounds.filter(round => round.person === person.id);
       if (person.retired && !rounds.length) continue;
       const total = rounds.reduce((sum,round) => {
@@ -262,6 +269,7 @@ export function mountPrSchedule(root, client, shop, timezone, openBooking, close
       const end = round.stopped || round.planned || (!round.started && round.end);
       editor.append(node('p',(round.stopped ? 'จบรอบ' : round.started ? 'กำลังทำงาน' : (statuses[round.status] || round.status)) +
         ' · ' + (end ? 'ถึง ' + time(end) : 'รอแอดมินกดจบ') + ' · ลงจองโดย ' + round.created_by));
+      if (round.acknowledged_at) editor.append(node('p','พนักงานรับทราบแล้ว · '+time(round.acknowledged_at)));
       if (round.stopped || round.status==='completed') {
         if (round.stopped) editor.append(node('p','รอบนี้ ' + creditHours(round) + ' ชม.'));
         const cancel = button('ยกเลิกรอบที่จบแล้ว',() => askPrCancellation(reason =>
@@ -305,7 +313,7 @@ export function mountPrSchedule(root, client, shop, timezone, openBooking, close
       }
       content.append(editor);
     }
-    if (data.owner) renderSettings(data,settingsOpen,openPeople);
+    if (data.owner) renderSettings(data,settingsOpen,openPeople,orderedPeople,firstListing);
   }
 
   function refresh(day, reveal = false) {
@@ -321,7 +329,7 @@ export function mountPrSchedule(root, client, shop, timezone, openBooking, close
     if (detail.open) return load();
   }
 
-  function renderSettings(data,open,openPeople) {
+  function renderSettings(data,open,openPeople,orderedPeople,firstListing) {
     const settings = data.settings;
     const detail = node('details',null,'merchant-settings-panel');
     detail.classList.add('pr-settings');
@@ -354,7 +362,7 @@ export function mountPrSchedule(root, client, shop, timezone, openBooking, close
       void save('save_pr_settings',{p_minutes:Number(minutes.value),p_auto:auto.value,p_timed:timed.value,p_done:done.value,p_group:sharedGroup?.value || null});
     };
     detail.append(form);
-    const activePeople = data.people.filter(item => !item.retired);
+    const activePeople = orderedPeople.filter(item => !item.retired);
     const unlinked = data.resources.filter(resource => !resource.person);
     if (unlinked.length) {
       const resource = node('select');
@@ -368,15 +376,23 @@ export function mountPrSchedule(root, client, shop, timezone, openBooking, close
       detail.append(mapping);
     }
     const roster = node('div',null,'pr-roster');
+    let previousCategory;
     for (const person of activePeople) {
+      const listing = firstListing.get(person.id);
+      const category = listing?.category || '';
+      if (category !== previousCategory) {
+        const heading = node('h4',listing?.label || 'ยังไม่ระบุหมวด','pr-roster-heading');
+        roster.append(heading);
+        previousCategory = category;
+      }
       const card = node('details',null,'pr-person-card');
       card.dataset.prPerson = person.id;
       card.open = openPeople.has(person.id);
-      const aliases = data.resources.filter(item => item.person === person.id).map(item => item.label);
+      const positions = data.resources.filter(item => item.person === person.id && item.position).map(item => item.position);
       const summary = node('summary',null,'pr-person-summary');
       const identity = node('span',null,'pr-person-identity');
       identity.append(node('strong',person.name));
-      if (aliases.length) identity.append(node('small',[...new Set(aliases)].join(' · ')));
+      identity.append(node('small',positions.length ? [...new Set(positions)].join(' · ') : 'ยังไม่ระบุตำแหน่ง'));
       summary.append(identity,node('span',person.linked ? 'ผูก LINE แล้ว' : 'รอผูก LINE',
         'pr-person-status' + (person.linked ? ' is-linked' : '')));
       card.append(summary);

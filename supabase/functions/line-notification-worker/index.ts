@@ -100,6 +100,11 @@ function lineMessage(kind: string, payload: Record<string, string>, site: string
       payload.creator && text('ลงจองโดย · '+payload.creator,'#A7A5A1','xs'),
       payload.operator && text('จัดการรอบโดย · '+payload.operator,'#A7A5A1','xs')
     ].filter(Boolean);
+    const acknowledge = ['confirmed','started'].includes(payload.event) && payload.booking;
+    const acknowledgementAction = {
+      type:'button',style:'primary',color:'#17634A',
+      action:{type:'postback',label:'ยืนยันรับทราบการจอง',data:'pr_ack='+payload.booking}
+    };
     return {
       type:'flex',altText:[title,payload.person,payload.shop].filter(Boolean).join(' · ').slice(0,400),
       contents:{
@@ -107,8 +112,8 @@ function lineMessage(kind: string, payload: Record<string, string>, site: string
         header:{type:'box',layout:'vertical',backgroundColor:accent,paddingAll:'16px',spacing:'xs',
           contents:[text(payload.shop || 'ReserveFlow',headerText,'xs',true),text(title,headerText,'lg',true)]},
         body:{type:'box',layout:'vertical',backgroundColor:'#171510',paddingAll:'16px',spacing:'lg',contents:body},
-        ...(footer.length ? {footer:{type:'box',layout:'vertical',backgroundColor:'#201B13',
-          paddingAll:'12px',spacing:'xs',contents:footer}} : {})
+        ...(footer.length || acknowledge ? {footer:{type:'box',layout:'vertical',backgroundColor:'#201B13',
+          paddingAll:'12px',spacing:'sm',contents:[...footer,...(acknowledge ? [acknowledgementAction] : [])]}} : {})
       }
     };
   }

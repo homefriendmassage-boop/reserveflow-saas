@@ -661,3 +661,5 @@
 #merchantBookingRecipient [role=list] { max-height:250px; overflow:auto; display:grid; gap:6px; }
 #merchantBookingRecipient [role=list] .btn { display:flex; align-items:center; gap:8px; width:100%; text-align:left; }
 #merchantBookingRecipient [role=list] img { border-radius:50%; }
+
+.pr-roster-heading { margin:12px 0 0; font-size:14px; color:var(--ink); }

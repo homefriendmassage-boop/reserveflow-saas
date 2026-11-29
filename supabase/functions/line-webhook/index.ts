@@ -14,6 +14,8 @@ async function verifyLineSignature(body: string, signature: string, secret: stri
 }
 
 type LineEvent = {
+  replyToken?: string;
+  postback?: { data?: string };
   timestamp?: number;
   type?: string;
   message?: { type?: string; text?: string };
@@ -152,6 +154,28 @@ Deno.serve(async request => {
     if (botId && botId !== destination) return new Response('Invalid LINE destination', { status: 403 });
     for (const event of events) {
       const incoming = event as LineEvent;
+      if (shopId && botId && incoming?.type === 'postback' && incoming.source?.type === 'user'
+        && incoming.source.userId && incoming.replyToken && incoming.postback?.data?.startsWith('pr_ack=')) {
+        const bookingId = incoming.postback.data.slice('pr_ack='.length);
+        if (!uuid.test(bookingId)) continue;
+        const {data,error} = await client.rpc('acknowledge_pr_booking',{
+          p_shop:shopId,p_bot:botId,p_user:incoming.source.userId,p_booking:bookingId
+        });
+        if (error) throw error;
+        const token = await client.rpc('shop_customer_profile_token',{p_shop_id:shopId,p_bot:botId});
+        if (token.error || !token.data) throw new Error('LINE reply token configuration unavailable');
+        const text = data === 'acknowledged' ? 'บันทึกการรับทราบการจองแล้ว ขอบคุณครับ'
+          : data === 'already' ? 'ระบบบันทึกว่าคุณรับทราบการจองนี้แล้วครับ'
+          : 'รับทราบรายการนี้ไม่ได้ กรุณาตรวจสอบบัญชี LINE หรือสถานะรายการกับร้าน';
+        const reply = await fetch('https://api.line.me/v2/bot/message/reply',{
+          method:'POST',headers:{Authorization:'Bearer '+token.data,'Content-Type':'application/json'},
+          body:JSON.stringify({replyToken:incoming.replyToken,messages:[{type:'text',text}]}),
+          redirect:'error',signal:AbortSignal.timeout(3500)
+        });
+        await reply.body?.cancel();
+        if (!reply.ok && reply.status !== 400) throw new Error('LINE reply unavailable');
+        continue;
+      }
       const command = shopId && incoming?.type === 'message' && incoming.message?.type === 'text'
         && incoming.source?.type === 'user' ? incoming.message.text?.trim() : null;
       if (command === 'ลงทะเบียนลูกค้า' && shopId && botId && incoming.source?.userId) {
