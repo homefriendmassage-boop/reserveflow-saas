@@ -21,3 +21,6 @@ verify_jwt = false
 
 [functions.promotion-line-worker]
 verify_jwt = false
+
+[functions.booking-line-admin]
+verify_jwt = false

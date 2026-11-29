@@ -27,51 +27,46 @@ const categoryIcons = { table: '🍽️', seat: '💺', staff: '👤', vip: '�
 const pageParams = new URLSearchParams(location.search);
 const shopSlug = pageParams.get('shop');
 const throughLiff = pageParams.get('line') === '1' || pageParams.has('liff.state');
-let merchantLinkCheck = 0;
-let merchantAccessClient;
-async function showMerchantLink() {
-  const check = ++merchantLinkCheck;
+const checkLineMerchant = throughLiff || /\bLine\//i.test(navigator.userAgent);
+function watchMerchantLink(getShop) {
   const link = document.getElementById('bookingMerchantLink');
-  try {
-    // Keep the storefront's booking requests anonymous. This client checks the separate back-office session.
-    const storage = merchantAuthStorage(() => sessionStorage.getItem('reserveflow.remember-device') === 'yes');
-    const sessionKey = 'sb-' + new URL(SUPABASE_URL).hostname.split('.')[0] + '-auth-token';
-    if (!storage.getItem(sessionKey)) {
-      link.classList.add('hidden');
-      return;
-    }
-    const client = merchantAccessClient ??= window.supabase.createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
-      auth: {flowType:'pkce',storage,detectSessionInUrl:false,autoRefreshToken:false}
-    });
-    const {data,error} = await client.auth.getSession();
-    if (error) throw error;
-    if (check !== merchantLinkCheck) return;
-    if (!data.session) {
-      link.classList.add('hidden');
-      return;
-    }
-    const shops = (await listMerchantShops(client)).filter(shop => ['owner','admin','cashier','staff'].includes(shop.role));
-    if (check !== merchantLinkCheck) return;
-    if (!shops.length) {
-      link.classList.add('hidden');
-      return;
-    }
-    const merchant = new URL('./merchant.html',location.href);
-    if (shops.some(shop => shop.slug === shopSlug)) merchant.searchParams.set('shop',shopSlug);
-    link.href = merchant.href;
-    link.classList.remove('hidden');
-  } catch {
-    if (check === merchantLinkCheck) link.classList.add('hidden');
+  let latestCheck = 0;
+
+  async function refresh() {
+    const check = ++latestCheck;
+    let slug;
+    try { slug = await getShop(); } catch {}
+    if (check !== latestCheck) return;
+    link.classList.toggle('hidden', !slug);
+    if (slug) link.href = './merchant.html?' + new URLSearchParams({shop:slug});
   }
+
+  void refresh();
+  window.addEventListener('pageshow', event => {
+    if (event.persisted) void refresh();
+  });
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) void refresh();
+  });
 }
 
-void showMerchantLink();
-window.addEventListener('pageshow', event => {
-  if (event.persisted) void showMerchantLink();
-});
-document.addEventListener('visibilitychange', () => {
-  if (!document.hidden) void showMerchantLink();
-});
+function watchBrowserMerchantLink() {
+  const storage = merchantAuthStorage(() => sessionStorage.getItem('reserveflow.remember-device') === 'yes');
+  const sessionKey = 'sb-' + new URL(SUPABASE_URL).hostname.split('.')[0] + '-auth-token';
+  let merchantClient;
+  watchMerchantLink(async () => {
+    if (!storage.getItem(sessionKey)) return;
+    merchantClient ??= window.supabase.createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
+      auth: {flowType:'pkce',storage,detectSessionInUrl:false,autoRefreshToken:false}
+    });
+    const {data,error} = await merchantClient.auth.getSession();
+    if (error || !data.session) return;
+    const shops = (await listMerchantShops(merchantClient)).filter(shop => ['owner','admin'].includes(shop.role));
+    return (shops.find(shop => shop.slug === shopSlug) || shops.find(shop => shop.role === 'owner') || shops[0])?.slug;
+  });
+}
+
+if (!checkLineMerchant) watchBrowserMerchantLink();
 const money = new Intl.NumberFormat('th-TH', { style: 'currency', currency: 'THB' });
 let categories = [];
 const offerPicker = document.getElementById('bookingOffer');
@@ -244,7 +239,17 @@ async function start() {
     auth: { persistSession: false, detectSessionInUrl: false, autoRefreshToken: false }
   });
   const liffConfig = Promise.resolve(client.rpc('shop_booking_liff',{p_shop_slug:shopSlug})).catch(() => ({data:null}));
-  const lineSession = throughLiff ? initBookingLiff(client,shopSlug) : Promise.resolve(null);
+  const lineSession = checkLineMerchant ? initBookingLiff(client,shopSlug) : Promise.resolve(null);
+  if (checkLineMerchant) {
+    watchMerchantLink(async () => {
+      const token = (await lineSession)?.getIDToken();
+      if (!token) return;
+      const {data,error} = await client.functions.invoke('booking-line-admin', {
+        body:{id_token:token,shop_slug:shopSlug}
+      });
+      if (!error && typeof data?.shop === 'string') return data.shop;
+    });
+  }
   const lineAction = document.getElementById('bookingLineAction');
 
   function showLineAction(url,text,message) {
