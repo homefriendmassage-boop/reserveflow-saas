@@ -28,6 +28,9 @@ const pageParams = new URLSearchParams(location.search);
 const shopSlug = pageParams.get('shop');
 const throughLiff = pageParams.get('line') === '1' || pageParams.has('liff.state');
 const checkLineMerchant = throughLiff || /\bLine\//i.test(navigator.userAgent);
+const merchantStorage = merchantAuthStorage(() => sessionStorage.getItem('reserveflow.remember-device') === 'yes');
+const merchantStorageKey = merchantSessionKey(SUPABASE_URL);
+let merchantClient;
 function watchMerchantLink(getAccess, sessionKey) {
   const link = document.getElementById('bookingMerchantLink');
   const platformLink = document.getElementById('bookingPlatformLink');
@@ -59,29 +62,24 @@ function watchMerchantLink(getAccess, sessionKey) {
   });
 }
 
-function watchBrowserMerchantLink() {
-  const storage = merchantAuthStorage(() => sessionStorage.getItem('reserveflow.remember-device') === 'yes');
-  const sessionKey = merchantSessionKey(SUPABASE_URL);
-  let merchantClient;
-  watchMerchantLink(async () => {
-    if (!storage.getItem(sessionKey)) return;
-    merchantClient ??= window.supabase.createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
-      auth: {flowType:'pkce',storage,detectSessionInUrl:false,autoRefreshToken:false}
-    });
-    const {data,error} = await merchantClient.auth.getSession();
-    if (error || !data.session) return;
-    const [shops, platform] = await Promise.all([
-      listMerchantShops(merchantClient).catch(() => []),
-      Promise.resolve(merchantClient.rpc('platform_shop_overview').limit(1)).catch(() => null)
-    ]);
-    const adminShops = shops.filter(shop => ['owner','admin'].includes(shop.role));
-    const shop = adminShops.find(shop => shop.slug === shopSlug) ||
-      adminShops.find(shop => shop.role === 'owner') || adminShops[0];
-    return {slug:shop?.slug,platform:!platform?.error && Array.isArray(platform?.data)};
-  }, sessionKey);
+async function getBrowserMerchantAccess() {
+  if (!merchantStorage.getItem(merchantStorageKey)) return;
+  merchantClient ??= window.supabase.createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
+    auth: {flowType:'pkce',storage:merchantStorage,detectSessionInUrl:false,autoRefreshToken:false}
+  });
+  const {data,error} = await merchantClient.auth.getSession();
+  if (error || !data.session) return;
+  const [shops, platform] = await Promise.all([
+    listMerchantShops(merchantClient).catch(() => []),
+    Promise.resolve(merchantClient.rpc('platform_shop_overview').limit(1)).catch(() => null)
+  ]);
+  const adminShops = shops.filter(shop => ['owner','admin'].includes(shop.role));
+  const shop = adminShops.find(shop => shop.slug === shopSlug) ||
+    adminShops.find(shop => shop.role === 'owner') || adminShops[0];
+  return {slug:shop?.slug,platform:!platform?.error && Array.isArray(platform?.data)};
 }
 
-if (!checkLineMerchant) watchBrowserMerchantLink();
+if (!checkLineMerchant) watchMerchantLink(getBrowserMerchantAccess, merchantStorageKey);
 const money = new Intl.NumberFormat('th-TH', { style: 'currency', currency: 'THB' });
 let categories = [];
 const offerPicker = document.getElementById('bookingOffer');
@@ -259,7 +257,7 @@ async function start() {
   const lineReturnUrl = new URL('./book.html',location.href);
   lineReturnUrl.search = new URLSearchParams({shop:shopSlug,line:'1'});
   if (checkLineMerchant) {
-    watchMerchantLink(async () => {
+    async function getLineMerchantAccess() {
       const liff = await lineSession;
       const token = liff?.getIDToken();
       if (!token) {
@@ -281,7 +279,17 @@ async function start() {
         body:{id_token:token,shop_slug:shopSlug}
       });
       if (!error && typeof data?.shop === 'string') return {slug:data.shop};
-    });
+    }
+
+    watchMerchantLink(async () => {
+      const browserAccess = await getBrowserMerchantAccess().catch(() => null);
+      if (browserAccess?.slug) {
+        lineLogin.classList.add('hidden');
+        return browserAccess;
+      }
+      const lineAccess = await getLineMerchantAccess().catch(() => null);
+      return {slug:lineAccess?.slug,platform:browserAccess?.platform};
+    }, merchantStorageKey);
   }
   const lineAction = document.getElementById('bookingLineAction');
 
