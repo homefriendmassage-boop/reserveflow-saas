@@ -241,7 +241,7 @@ export function mountPrSchedule(root, client, shop, timezone) {
     form.append(submit);
     form.onsubmit = event => {
       event.preventDefault();
-      void save('save_pr_settings',{p_minutes:Number(minutes.value),p_auto:auto.value,p_timed:timed.value,p_done:done.value,p_group:(sharedGroup ? sharedGroup.value : settings.admin_target_id) || null});
+      void save('save_pr_settings',{p_minutes:Number(minutes.value),p_auto:auto.value,p_timed:timed.value,p_done:done.value,p_group:sharedGroup?.value || null});
     };
     detail.append(form);
     const activePeople = data.people.filter(item => !item.retired);
