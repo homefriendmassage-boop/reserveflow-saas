@@ -183,12 +183,13 @@ export function mountPrSchedule(root, client, shop, timezone, openBooking, close
     if (!data.group_ready) content.append(node('p',data.person_groups
       ? 'พนักงานที่ยังไม่ได้เลือกกลุ่ม LINE จะไม่มีการส่งเตือนใกล้หมดเวลาหรือก่อนถึงคิวถัดไป'
       : 'เลือกกลุ่ม LINE เพื่อรับข้อความเตือนใกล้หมดเวลาและก่อนถึงคิวถัดไป','sub'));
+    const visibleRounds = data.rounds.filter(round => round.status !== 'cancelled');
     for (const person of data.people) {
-      const rounds = data.rounds.filter(round => round.person === person.id);
+      const rounds = visibleRounds.filter(round => round.person === person.id);
       if (person.retired && !rounds.length) continue;
       const total = rounds.reduce((sum,round) => {
         const start = Date.parse(round.started);
-        return round.status!=='cancelled' && round.stopped && start >= left && start < right ? sum + creditHours(round) : sum;
+        return round.stopped && start >= left && start < right ? sum + creditHours(round) : sum;
       },0);
       const row = node('section',null,'pr-person-row');
       const label = node('div',null,'pr-person-label');
@@ -223,7 +224,7 @@ export function mountPrSchedule(root, client, shop, timezone, openBooking, close
         bar.classList.add('pr-time-bar');
         bar.style.marginInlineStart = Math.max(0,(start-left)/(slots*quarter)*100) + '%';
         bar.style.width = Math.max(0,(actualEnd-start)/(slots*quarter)*100) + '%';
-        bar.style.backgroundColor = round.status==='cancelled' ? '#e5e7eb' : round.stopped ? settings.done_color : round.mode === 'auto'
+        bar.style.backgroundColor = round.stopped ? settings.done_color : round.mode === 'auto'
           ? settings.auto_color : round.mode === 'timed' ? settings.timed_color : '';
         track.append(bar);
       }
@@ -252,18 +253,16 @@ export function mountPrSchedule(root, client, shop, timezone, openBooking, close
       content.append(report);
     }
     if (!data.people.length) content.append(node('p','เพิ่มพนักงานจากรายการ PR ของร้านเพื่อเริ่มใช้ตาราง','sub'));
-    for (const round of data.rounds) {
+    for (const round of visibleRounds) {
       const person = data.people.find(item => item.id === round.person);
       const editor = node('details',null,'merchant-settings-panel');
       editor.dataset.roundId = round.id;
       editor.append(node('summary',person.name + ' · ' + time(round.started || round.start) + ' · ' +
         (round.location || 'รอระบุห้อง/โต๊ะ')));
       const end = round.stopped || round.planned || (!round.started && round.end);
-      editor.append(node('p',(round.status==='cancelled' ? 'ยกเลิกแล้ว' : round.stopped ? 'จบรอบ' : round.started ? 'กำลังทำงาน' : (statuses[round.status] || round.status)) +
+      editor.append(node('p',(round.stopped ? 'จบรอบ' : round.started ? 'กำลังทำงาน' : (statuses[round.status] || round.status)) +
         ' · ' + (end ? 'ถึง ' + time(end) : 'รอแอดมินกดจบ') + ' · ลงจองโดย ' + round.created_by));
-      if (round.status==='cancelled') {
-        if (round.cancellation_reason) editor.append(node('p','เหตุผล · '+round.cancellation_reason));
-      } else if (round.stopped || round.status==='completed') {
+      if (round.stopped || round.status==='completed') {
         if (round.stopped) editor.append(node('p','รอบนี้ ' + creditHours(round) + ' ชม.'));
         const cancel = button('ยกเลิกรอบที่จบแล้ว',() => askPrCancellation(reason =>
           save('cancel_pr_booking',{p_booking:round.id,p_reason:reason},'ยกเลิกการจองแล้ว'),true));
@@ -298,12 +297,10 @@ export function mountPrSchedule(root, client, shop, timezone, openBooking, close
               }
             }));
         }
-        if (!['completed','cancelled'].includes(round.status)) {
-          const cancel = button('ยกเลิกการจอง',() => askPrCancellation(reason =>
-            save('cancel_pr_booking',{p_booking:round.id,p_reason:reason},'ยกเลิกการจองแล้ว')));
-          cancel.classList.replace('soft','danger');
-          controls.append(cancel);
-        }
+        const cancel = button('ยกเลิกการจอง',() => askPrCancellation(reason =>
+          save('cancel_pr_booking',{p_booking:round.id,p_reason:reason},'ยกเลิกการจองแล้ว')));
+        cancel.classList.replace('soft','danger');
+        controls.append(cancel);
         editor.append(controls);
       }
       content.append(editor);
