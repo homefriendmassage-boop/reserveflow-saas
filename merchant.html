@@ -4,11 +4,11 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>จัดการร้าน | ReserveFlow</title>
-  <link rel="stylesheet" href="./assets/css/app.css?v=pr-grid-quarter">
+  <link rel="stylesheet" href="./assets/css/app.css?v=pr-booking-context">
   <script defer src="./assets/vendor/supabase-js/supabase.js"></script>
   <script defer src="./assets/vendor/qrcodejs/qrcode.min.js"></script>
   <link rel="stylesheet" href="./assets/css/promotion-manager.css?v=inline-promotions">
-  <script type="module" src="./src/features/merchant-portal.js?v=pr-whole-hour-extension"></script>
+  <script type="module" src="./src/features/merchant-portal.js?v=pr-booking-context"></script>
 </head>
 <body>
 <header>
@@ -159,7 +159,7 @@
       <details id="merchantBookingRecipient" class="merchant-settings-panel hidden">
         <summary>ค้นหาลูกค้า LINE เพื่อส่ง Flex</summary>
         <form class="fields">
-          <label class="field"><span>ชื่อ LINE หรือ User ID</span><input type="search" maxlength="100" required></label>
+          <label class="field"><span>ชื่อ LINE หรือ User ID</span><input type="search" maxlength="100"></label>
           <button class="btn soft" type="submit">ค้นหาลูกค้า LINE</button>
           <button class="btn soft" type="reset">ล้างผู้รับ</button>
         </form>
