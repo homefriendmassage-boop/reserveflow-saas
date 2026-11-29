@@ -77,6 +77,12 @@ const settings = byId('merchantShopSettings');
 const advancedSettings = byId('merchantAdvancedSettings');
 const search = byId('merchantBookingSearch');
 const publicLink = byId('merchantPublicLink');
+const adminLink = byId('merchantAdminLink');
+
+function setCustomerLink(slug) {
+  publicLink.classList.toggle('hidden', !slug);
+  if (slug) publicLink.href = './book.html?' + new URLSearchParams({shop:slug});
+}
 const emailForm = byId('merchantEmailForm');
 const emailSignIn = byId('merchantEmailSignIn');
 const roleLabel = { owner: 'เจ้าของร้าน', admin: 'แอดมินร้าน', cashier: 'แคชเชียร์', staff: 'พนักงาน' };
@@ -210,7 +216,8 @@ function showLogin(message = '') {
   bookingRequest++;
   accountPanel.classList.add('hidden');
   shopMenu.replaceChildren();
-  publicLink.classList.add('hidden');
+  setCustomerLink(null);
+  adminLink.href = '#merchantLogin';
   tableMenu.replaceChildren();
   tableForm.reset();
   updateBookingPayment();
@@ -811,8 +818,7 @@ if (typeof window.supabase?.createClient !== 'function') {
     if (canManageTables()) renderDailyReport(client, report, shop.value, shop.dataset.timezone);
     renderBookingHistory(client, byId('merchantBookingHistory'), canManageTables() ? shop.value : null, shop.dataset.timezone);
     recipientPicker.reset(canManageTables() ? shop.value : null);
-    publicLink.classList.toggle('hidden', !shop.dataset.slug);
-    publicLink.href = './book.html?' + new URLSearchParams({ shop: shop.dataset.slug || '' });
+    setCustomerLink(shop.dataset.slug);
     const roleHelp = {
       owner: 'ตั้งค่าร้านและทีมงาน จัดการการจอง และแพ็กเกจร้าน',
       cashier: 'จัดการจอง สลิป และรายงานรายวัน',
@@ -1017,7 +1023,12 @@ if (typeof window.supabase?.createClient !== 'function') {
       shareStatus.textContent = '';
       if (!byId('platformAdmin').classList.contains('hidden')) renderPlatformTools(client, () => addShop.click());
       const shops = await listMerchantShops(client);
-      const urlShop = new URLSearchParams(location.search).get('shop');
+      const navigation = new URLSearchParams(location.search);
+      const urlShop = navigation.get('shop');
+      const customerShop = navigation.get('customer');
+      const returnShop = /^[a-z0-9-]{1,100}$/.test(customerShop || '') ? customerShop : null;
+      setCustomerLink(returnShop || shops.find(shop => shop.slug)?.slug);
+      adminLink.href = shops.length ? '#merchantAccount' : isPlatformAdmin() ? '#platformAdmin' : '#merchantRegister';
       let loginShop;
       try {
         loginShop = sessionStorage.getItem(loginShopKey);

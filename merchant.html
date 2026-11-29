@@ -8,7 +8,7 @@
   <script defer src="./assets/vendor/supabase-js/supabase.js"></script>
   <script defer src="./assets/vendor/qrcodejs/qrcode.min.js"></script>
   <link rel="stylesheet" href="./assets/css/promotion-manager.css?v=inline-promotions">
-  <script type="module" src="./src/features/merchant-portal.js?v=browser-admin-access"></script>
+  <script type="module" src="./src/features/merchant-portal.js?v=line-admin-navigation"></script>
 </head>
 <body>
 <header>
@@ -16,7 +16,7 @@
     <div class="logo"><b>R</b>ReserveFlow</div>
     <nav class="switch merchant-nav" aria-label="หน้าร้านและหลังบ้าน">
       <a id="merchantPublicLink" class="hidden">ลูกค้า</a>
-      <span aria-current="page">🧑‍💼 หลังบ้านแอดมิน</span>
+      <a id="merchantAdminLink" href="#merchantLogin">🧑‍💼 หลังบ้านแอดมิน</a>
     </nav>
   </div>
 </header>

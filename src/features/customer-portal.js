@@ -41,6 +41,9 @@ function watchMerchantLink(getAccess, sessionKey) {
     if (check !== latestCheck) return;
     link.classList.toggle('hidden', !slug);
     platformLink.classList.toggle('hidden', !access?.platform);
+    if (access?.platform && shopSlug) {
+      platformLink.href = './merchant.html?' + new URLSearchParams({customer:shopSlug}) + '#platformAdmin';
+    }
     if (slug) link.href = './merchant.html?' + new URLSearchParams({shop:slug});
   }
 
@@ -252,10 +255,28 @@ async function start() {
   });
   const liffConfig = Promise.resolve(client.rpc('shop_booking_liff',{p_shop_slug:shopSlug})).catch(() => ({data:null}));
   const lineSession = checkLineMerchant ? initBookingLiff(client,shopSlug) : Promise.resolve(null);
+  const lineLogin = document.getElementById('bookingLineLogin');
+  const lineReturnUrl = new URL('./book.html',location.href);
+  lineReturnUrl.search = new URLSearchParams({shop:shopSlug,line:'1'});
   if (checkLineMerchant) {
     watchMerchantLink(async () => {
-      const token = (await lineSession)?.getIDToken();
-      if (!token) return;
+      const liff = await lineSession;
+      const token = liff?.getIDToken();
+      if (!token) {
+        const {data:liffId} = await liffConfig;
+        if (typeof liffId !== 'string' || !/^[0-9]+-[A-Za-z0-9]+$/.test(liffId)) return;
+        lineLogin.href = 'https://liff.line.me/' + liffId;
+        if (throughLiff && liff && !liff.isLoggedIn()) {
+          lineLogin.onclick = event => {
+            event.preventDefault();
+            liff.login({redirectUri:lineReturnUrl.href});
+          };
+        }
+        // A LIFF session without an ID token after login requires the openid scope.
+        if (!throughLiff || !liff || !liff.isLoggedIn()) lineLogin.classList.remove('hidden');
+        return;
+      }
+      lineLogin.classList.add('hidden');
       const {data,error} = await client.functions.invoke('booking-line-admin', {
         body:{id_token:token,shop_slug:shopSlug}
       });
@@ -281,9 +302,7 @@ async function start() {
     const liff = await lineSession;
     if (!liff) throw new Error('BOOKING_LINE_UNAVAILABLE');
     if (!liff.isLoggedIn()) {
-      const redirectUri = new URL('./book.html',location.href);
-      redirectUri.search = new URLSearchParams({shop:shopSlug,line:'1'});
-      liff.login({redirectUri:redirectUri.href});
+      liff.login({redirectUri:lineReturnUrl.href});
       return false;
     }
     if (!liff.getIDToken() || !liff.getAccessToken()) throw new Error('BOOKING_LINE_EXPIRED');
