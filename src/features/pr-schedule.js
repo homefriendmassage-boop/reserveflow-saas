@@ -72,14 +72,17 @@ export function mountPrSchedule(root, client, shop, timezone) {
 
   async function save(name, body, message = 'บันทึกแล้ว') {
     if (content.inert) return;
+    const resultLabel = () => [...content.querySelectorAll('[data-pr-person]')]
+      .find(card => card.dataset.prPerson === body.p_person)?.querySelector('.pr-person-feedback') || feedback;
     content.inert = true;
+    resultLabel().textContent = '';
     try {
       const result = await rpc(name,body);
       if (!detail.isConnected) return;
       await load();
-      feedback.textContent = typeof message === 'function' ? message(result) : message;
+      resultLabel().textContent = typeof message === 'function' ? message(result) : message;
     } catch (error) {
-      feedback.textContent = errorMessages[error.message] || 'บันทึกไม่ได้ กรุณาตรวจข้อมูล เวลา และสิทธิ์';
+      resultLabel().textContent = errorMessages[error.message] || 'บันทึกไม่ได้ กรุณาตรวจข้อมูล เวลา และสิทธิ์';
     } finally {
       content.inert = false;
     }
@@ -105,6 +108,7 @@ export function mountPrSchedule(root, client, shop, timezone) {
 
   function render(data) {
     const settingsOpen = content.querySelector('.pr-settings')?.open;
+    const openPeople = new Set([...content.querySelectorAll('[data-pr-person][open]')].map(card => card.dataset.prPerson));
     content.replaceChildren();
     const time = value => timeAtShop(timezone,new Date(value));
     const now = Date.now();
@@ -208,10 +212,10 @@ export function mountPrSchedule(root, client, shop, timezone) {
       }
       content.append(editor);
     }
-    if (data.owner) renderSettings(data,settingsOpen);
+    if (data.owner) renderSettings(data,settingsOpen,openPeople);
   }
 
-  function renderSettings(data,open) {
+  function renderSettings(data,open,openPeople) {
     const settings = data.settings;
     const detail = node('details',null,'merchant-settings-panel');
     detail.classList.add('pr-settings');
@@ -257,14 +261,22 @@ export function mountPrSchedule(root, client, shop, timezone) {
         }));
       detail.append(mapping);
     }
+    const roster = node('div',null,'pr-roster');
     for (const person of activePeople) {
-      const row = node('div',null,'inline-actions');
-      const aliases = data.resources.filter(item => item.person === person.id).map(item => item.label+' · '+item.name);
-      row.append(node('span',person.name + ' · ' + (person.linked ? 'ผูก LINE แล้ว' : 'รอผูก LINE') +
-        (aliases.length ? ' · '+aliases.join(', ') : '')),
-      button('สร้างรหัสผูก LINE',() => save('issue_pr_line_code',{p_person:person.id},
-        code => 'ให้ ' + person.name + ' ส่งข้อความในแชตส่วนตัว LINE OA ของร้านภายใน 15 นาที: PR ' + code)));
-      const manual = node('form',null,'inline-actions');
+      const card = node('details',null,'pr-person-card');
+      card.dataset.prPerson = person.id;
+      card.open = openPeople.has(person.id);
+      const aliases = data.resources.filter(item => item.person === person.id).map(item => item.label);
+      const summary = node('summary',null,'pr-person-summary');
+      const identity = node('span',null,'pr-person-identity');
+      identity.append(node('strong',person.name));
+      if (aliases.length) identity.append(node('small',[...new Set(aliases)].join(' · ')));
+      summary.append(identity,node('span',person.linked ? 'ผูก LINE แล้ว' : 'รอผูก LINE',
+        'pr-person-status' + (person.linked ? ' is-linked' : '')));
+      card.append(summary);
+      const body = node('div',null,'pr-person-body');
+      const grid = node('div',null,'pr-person-grid');
+      const manual = node('form',null,'pr-person-control');
       const user = control('text','');
       user.maxLength = 33;
       user.placeholder = person.linked ? 'กรอกเมื่อเปลี่ยน User ID' : 'ขึ้นต้นด้วย U';
@@ -287,30 +299,43 @@ export function mountPrSchedule(root, client, shop, timezone) {
         event.preventDefault();
         void save('save_pr_line_user',{p_person:person.id,p_user:user.value},'บันทึก LINE User ID แล้ว');
       };
-      manual.append(field('LINE User ID · '+person.name,user),saveUser,test);
-      row.append(manual);
+      const lineActions = node('div',null,'pr-person-actions');
+      lineActions.append(saveUser,test);
+      manual.append(field('LINE User ID',user),lineActions);
+      grid.append(manual);
       if (data.person_groups) {
-        const reminders = node('div',null,'inline-actions');
+        const reminders = node('div',null,'pr-person-control');
         const group = groupSelect(person.reminder_target_id);
-        reminders.append(field('กลุ่มเตือนใกล้หมดและคิวถัดไป · '+person.name,group),
-          button('บันทึกกลุ่มเตือน',() => save('save_pr_person_reminder_group',
-            {p_person:person.id,p_group:group.value || null},'บันทึกกลุ่มเตือนแล้ว')));
-        row.append(reminders);
+        const groupActions = node('div',null,'pr-person-actions');
+        groupActions.append(button('บันทึกกลุ่มเตือน',() => save('save_pr_person_reminder_group',
+          {p_person:person.id,p_group:group.value || null},'บันทึกกลุ่มเตือนแล้ว')));
+        reminders.append(field('กลุ่ม LINE สำหรับเตือน',group),groupActions);
+        grid.append(reminders);
       }
+      const secondary = node('div',null,'pr-person-actions pr-person-secondary');
+      secondary.append(button('สร้างรหัสผูก LINE',() => save('issue_pr_line_code',{p_person:person.id},
+        code => 'ให้ ' + person.name + ' ส่งข้อความในแชตส่วนตัว LINE OA ของร้านภายใน 15 นาที: PR ' + code)));
       if (Object.hasOwn(person,'retired')) {
-        if (person.has_link) row.append(button('ยกเลิกผูก LINE',() => {
+        if (person.has_link) secondary.append(button('ยกเลิกผูก LINE',() => {
           if (confirm('หยุดส่งข้อความ LINE ให้ '+person.name+'?')) {
             void save('remove_pr_person_link',{p_person:person.id},'ยกเลิกผูก LINE แล้ว');
           }
         }));
-        row.append(button('นำพนักงานออก',() => {
+        const retire = button('นำพนักงานออก',() => {
           if (confirm('ซ่อน '+person.name+' จากหน้าจองและหยุดแจ้งเตือน LINE? ประวัติการจองจะยังอยู่')) {
             void save('remove_pr_person_link',{p_person:person.id,p_retire:true},'นำพนักงานออกแล้ว');
           }
-        }));
+        });
+        retire.classList.replace('soft','danger');
+        secondary.append(retire);
       }
-      detail.append(row);
+      const personFeedback = node('p',null,'pr-person-feedback');
+      personFeedback.setAttribute('role','status');
+      body.append(grid,secondary,personFeedback);
+      card.append(body);
+      roster.append(card);
     }
+    detail.append(roster);
     content.append(detail);
   }
 }
