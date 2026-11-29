@@ -8,7 +8,7 @@
   <script defer src="./assets/vendor/supabase-js/supabase.js"></script>
   <script defer src="./assets/vendor/qrcodejs/qrcode.min.js"></script>
   <link rel="stylesheet" href="./assets/css/promotion-manager.css?v=inline-promotions">
-  <script type="module" src="./src/features/merchant-portal.js?v=pr-fixed-rounds"></script>
+  <script type="module" src="./src/features/merchant-portal.js?v=pr-whole-hours"></script>
 </head>
 <body>
 <header>
@@ -178,7 +178,6 @@
           <div class="field hidden"><label for="merchantTableTime">เวลาเริ่ม</label><select id="merchantTableTime" required disabled></select></div>
           <div class="field hidden"><label for="merchantTableActualTime">เวลาเริ่มจริง</label><input id="merchantTableActualTime" type="time" required disabled></div>
           <div class="field hidden"><label for="merchantPrActualTime">เวลาเริ่มจริง</label><select id="merchantPrActualTime" required disabled></select></div>
-          <div class="field hidden"><label for="merchantPrEndTime">เวลาสิ้นสุด</label><select id="merchantPrEndTime" disabled></select></div>
           <div class="field hidden"><label for="merchantPrMultiplier">อัตราชั่วโมงแรก</label><select id="merchantPrMultiplier" disabled>
             <option value="1">ปกติ</option><option value="2">2 เท่า</option><option value="3">3 เท่า</option>
           </select></div>
