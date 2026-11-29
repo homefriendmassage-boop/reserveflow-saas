@@ -1,6 +1,6 @@
 import { bookingTimeOptions } from './booking-slots.js?v=category-booking-hours';
 import { isHourlyBooking } from './booking-pricing.js';
-import { renderListResources } from './merchant-list-resources.js?v=payment-drafts-1';
+import { renderListResources } from './merchant-list-resources.js?v=pr-roster';
 import { decorTypes, floorGeometry, legacyFloor, sampleTableFloor, starterTemplateFloor, templatePositions } from './floor-design.js?v=floor-template-41';
 
 function node(tag, text = '') {

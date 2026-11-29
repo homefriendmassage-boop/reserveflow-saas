@@ -1,5 +1,36 @@
 const staffPhoto = /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/;
 
+const maxPhotoBytes = 350 * 1024;
+const supportedPhotos = ['image/png','image/jpeg','image/webp'];
+
+async function reduceStaffPhoto(file) {
+  if (file.size <= maxPhotoBytes) return file;
+  const url = URL.createObjectURL(file);
+  try {
+    const image = new Image();
+    image.src = url;
+    await image.decode();
+    const canvas = document.createElement('canvas');
+    const context = canvas.getContext('2d');
+    const longest = Math.max(image.naturalWidth,image.naturalHeight);
+    for (const size of [1280,960,640,480,320]) {
+      const scale = Math.min(1,size / longest);
+      canvas.width = Math.max(1,Math.round(image.naturalWidth * scale));
+      canvas.height = Math.max(1,Math.round(image.naturalHeight * scale));
+      context.fillStyle = '#ffffff';
+      context.fillRect(0,0,canvas.width,canvas.height);
+      context.drawImage(image,0,0,canvas.width,canvas.height);
+      for (const quality of [0.86,0.7,0.55]) {
+        const blob = await new Promise(resolve => canvas.toBlob(resolve,'image/jpeg',quality));
+        if (blob && blob.size <= maxPhotoBytes) return blob;
+      }
+    }
+    throw new Error('Image exceeds storage limit');
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
 export function renderListResources(panel, categories, resources, save, archive) {
   const create = (tag, text = '') => Object.assign(document.createElement(tag), { textContent: text });
   const form = create('form');
@@ -26,7 +57,7 @@ export function renderListResources(panel, categories, resources, save, archive)
   description.maxLength = 500;
   const capacity = field('จำนวนบัตรสูงสุดต่อการจอง');
   Object.assign(capacity, { type: 'number', min: 1, max: 10, required: true });
-  const file = field('รูปพนักงาน ขนาดไม่เกิน 350 KB');
+  const file = field('รูปพนักงาน · ย่อรูปใหญ่ให้อัตโนมัติ');
   Object.assign(file, { type: 'file', accept: 'image/png,image/jpeg,image/webp' });
   const preview = create('img');
   preview.className = 'live-staff-photo';
@@ -115,26 +146,42 @@ export function renderListResources(panel, categories, resources, save, archive)
   category.addEventListener('change', loadCategory);
   resource.addEventListener('change', loadResource);
   remove.addEventListener('click', () => { fileRead++; photo = null; file.value = ''; submit.disabled = false; showPhoto(); });
-  file.addEventListener('change', () => {
+  file.addEventListener('change', async () => {
+    const request = ++fileRead;
     const image = file.files[0];
-    if (!image) return;
-    if (image.size > 350 * 1024 || !['image/png','image/jpeg','image/webp'].includes(image.type)) {
-      status.textContent = 'ใช้ไฟล์ JPG, PNG หรือ WebP ขนาดไม่เกิน 350 KB';
-      file.value = '';
+    if (!image) {
+      submit.disabled = false;
       return;
     }
-    const request = ++fileRead;
-    submit.disabled = true;
-    const reader = new FileReader();
-    reader.onloadend = () => {
-      if (request !== fileRead) return;
+    if (!supportedPhotos.includes(image.type)) {
+      status.textContent = 'ใช้ไฟล์รูป JPG, PNG หรือ WebP';
+      file.value = '';
       submit.disabled = false;
-      if (reader.error) { status.textContent = 'อ่านรูปไม่ได้'; return; }
-      photo = reader.result;
-      status.textContent = '';
+      return;
+    }
+    submit.disabled = true;
+    status.textContent = image.size > maxPhotoBytes ? 'กำลังย่อรูป…' : '';
+    try {
+      const reduced = await reduceStaffPhoto(image);
+      if (request !== fileRead) return;
+      const reader = new FileReader();
+      const result = await new Promise((resolve,reject) => {
+        reader.onload = () => resolve(reader.result);
+        reader.onerror = reject;
+        reader.readAsDataURL(reduced);
+      });
+      if (request !== fileRead) return;
+      if (!staffPhoto.test(result)) throw new Error('Unsupported image');
+      photo = result;
+      status.textContent = reduced === image ? '' : 'ย่อรูปแล้ว · ' + Math.ceil(reduced.size / 1024) + ' KB';
       showPhoto();
-    };
-    reader.readAsDataURL(image);
+    } catch {
+      if (request !== fileRead) return;
+      status.textContent = 'อ่านหรือย่อรูปไม่ได้ กรุณาลองใช้ไฟล์รูปอื่น';
+      file.value = '';
+    } finally {
+      if (request === fileRead) submit.disabled = false;
+    }
   });
   form.addEventListener('submit', async event => {
     event.preventDefault();
