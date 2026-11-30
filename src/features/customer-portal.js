@@ -48,7 +48,11 @@ function watchMerchantLink(getAccess, sessionKey) {
     if (access?.platform && shopSlug) {
       platformLink.href = './merchant.html?' + new URLSearchParams({customer:shopSlug}) + '#platformAdmin';
     }
-    if (slug) link.href = './merchant.html?' + new URLSearchParams({shop:slug});
+    if (slug) {
+      const params = new URLSearchParams({shop:slug});
+      if (access.line) params.set('line_login','1');
+      link.href = './merchant.html?' + params;
+    }
   }
 
   void refresh();
@@ -75,7 +79,7 @@ async function getBrowserMerchantAccess() {
     Promise.resolve(merchantClient.rpc('platform_shop_overview').limit(1)).catch(() => null)
   ]);
   const adminShops = shops.filter(shop => ['owner','admin'].includes(shop.role));
-  const shop = adminShops.find(shop => shop.slug === shopSlug) ||
+  const shop = shops.find(shop => shop.slug === shopSlug && ['owner','admin','staff','cashier'].includes(shop.role)) ||
     adminShops.find(shop => shop.role === 'owner') || adminShops[0];
   return {slug:shop?.slug,platform:!platform?.error && Array.isArray(platform?.data)};
 }
@@ -290,7 +294,7 @@ async function start() {
         return browserAccess;
       }
       const lineAccess = await getLineMerchantAccess().catch(() => null);
-      return {slug:lineAccess?.slug,platform:browserAccess?.platform};
+      return {slug:lineAccess?.slug,line:Boolean(lineAccess?.slug),platform:browserAccess?.platform};
     }, merchantStorageKey);
   }
   const [{data,error},{data:liffId,error:liffConfigError}] = await Promise.all([

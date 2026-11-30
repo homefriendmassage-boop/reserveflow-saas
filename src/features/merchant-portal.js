@@ -1203,6 +1203,13 @@ if (typeof window.supabase?.createClient !== 'function') {
 
   async function loadSession(selectShopId) {
     try {
+      const entryUrl = new URL(location.href);
+      const lineEntry = entryUrl.searchParams.get('line_login') === '1' &&
+        /^[a-z0-9][a-z0-9-]{0,99}$/.test(entryUrl.searchParams.get('shop') || '');
+      if (entryUrl.searchParams.has('line_login')) {
+        entryUrl.searchParams.delete('line_login');
+        history.replaceState(history.state,'',entryUrl);
+      }
       const { data, error } = await client.auth.getSession();
       if (error) throw error;
       if (!data.session) {
@@ -1211,6 +1218,7 @@ if (typeof window.supabase?.createClient !== 'function') {
           showLogin('เข้าสู่ระบบด้วย LINE ไม่สำเร็จ กรุณาลองอีกครั้ง');
         } else {
           showLogin();
+          if (lineEntry) await signInWithLine();
         }
         return;
       }
@@ -1339,7 +1347,7 @@ if (typeof window.supabase?.createClient !== 'function') {
     }
   }
 
-  signIn.addEventListener('click', async () => {
+  async function signInWithLine() {
     signIn.disabled = true;
     status.textContent = 'กำลังเปิด LINE Login…';
     try {
@@ -1365,7 +1373,8 @@ if (typeof window.supabase?.createClient !== 'function') {
       showLogin('เปิด LINE Login ไม่ได้ กรุณาลองอีกครั้ง');
       signIn.disabled = false;
     }
-  });
+  }
+  signIn.addEventListener('click',signInWithLine);
   emailForm.addEventListener('submit', async event => {
     event.preventDefault();
     emailSignIn.disabled = true;
