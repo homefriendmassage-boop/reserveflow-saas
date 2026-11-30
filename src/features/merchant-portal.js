@@ -114,6 +114,7 @@ let pendingBooking;
 let saving = false;
 
 const actionErrors = {
+  COUNTER_LINE_RECEIPT_SQL_REQUIRED: 'ต้องอัปเดต SQL 41 ก่อนส่ง LINE ให้ลูกค้าจากรายการรับชำระด้วย QR',
   LINE_CUSTOMER_UNAVAILABLE: 'โปรไฟล์ LINE นี้ใช้ส่งจาก OA ของร้านไม่ได้ กรุณาค้นหาใหม่',
   BOOKING_PRICE_CHANGED: 'ยอดจองเปลี่ยนระหว่างทำรายการ โหลดหน้าร้านใหม่แล้วตรวจยอดก่อนบันทึก',
   COUNTER_PHONE_REQUIRED: 'ใส่เบอร์โทรลูกค้าเพื่อสร้าง QR รับชำระ',
@@ -1149,10 +1150,24 @@ if (typeof window.supabase?.createClient !== 'function') {
       }
       const request = { ...payload, p_request_id: id, p_name: payload.p_name.trim() || recipient?.display_name || '' };
       if (counter) {
-        const token = prDetails
-          ? await counterPaymentRpc(client,'create_pr_merchant_booking',{p_shop_id:shopId,p_request:request,
-            p_actual:false,p_transfer:true,p_line_user:null,...prDetails})
-          : await counterPaymentRpc(client,'create_counter_booking_payment',{p_shop_id:shopId,p_request:request});
+        const counterRequest = {p_shop_id:shopId,p_request:request};
+        let token;
+        if (recipient?.line_user) {
+          try {
+            token = await counterPaymentRpc(client,'create_counter_booking_payment_for_line',{
+              ...counterRequest,p_line_user:recipient.line_user,p_pr_multiplier:prDetails?.p_multiplier ?? null
+            });
+          } catch (error) {
+            if (error.code === 'PGRST202') throw new Error('COUNTER_LINE_RECEIPT_SQL_REQUIRED');
+            throw error;
+          }
+        } else if (prDetails) {
+          token = await counterPaymentRpc(client,'create_pr_merchant_booking',{
+            ...counterRequest,p_actual:false,p_transfer:true,p_line_user:null,...prDetails
+          });
+        } else {
+          token = await counterPaymentRpc(client,'create_counter_booking_payment',counterRequest);
+        }
         if (shopMenu.value === shopId) await showCounter(token);
       } else {
         try {
