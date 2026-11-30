@@ -2,7 +2,7 @@ import { merchantAuthStorage, merchantSessionKey } from './merchant-auth-storage
 import { listMerchantShops } from '../data/supabase-store.js?v=platform-shop-management-43';
 import { bookingPrice } from './booking-pricing.js';
 import { initBookingLiff, submitLiffPayment } from './booking-liff.js?v=liff-session-first';
-import { prepareSlipAttachment } from './customer-slip.js?v=pr-schedule';
+import { prepareSlipAttachment } from './customer-slip.js?v=slip-service-status';
 import { highlightTable, refreshFloorAvailability, renderFloor, showFloorMessage } from './customer-floor.js?v=next-available-start';
 import { bookingTimeOptions, categoryBookingDate, categorySlotDate, dateAtShop, nextBookingDate, timeAtShop } from './booking-slots.js?v=pr-quarter-slots';
 import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY } from '../data/supabase-config.js';

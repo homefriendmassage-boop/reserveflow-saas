@@ -7,8 +7,8 @@ import { counterPaymentRpc, openMerchantCounterPayment } from './counter-payment
 import { editBookingRecipient, renderBookingHistory } from './merchant-booking-tools.js?v=pr-booking-context';
 import { passStatus, passTokenPattern, renderPassDetails } from './booking-pass-details.js?v=display-time-only';
 import { renderDailyReport } from './daily-report.js?v=report-labels-45';
-import { renderPlatformTools, renderShopBusinessTools, showSignupPackages } from './platform-tools.js?v=platform-shop-management-43';
-import { addThunderCheck } from './thunder-slip.js?v=manual-slip-review';
+import { renderPlatformTools, renderShopBusinessTools, showSignupPackages } from './platform-tools.js?v=slip-service-status';
+import { addThunderCheck } from './thunder-slip.js?v=slip-service-status';
 import { loadPlatformAdmin, renderLineSettings } from './line-settings.js?v=category-line-groups';
 import { renderMerchantTeam } from './merchant-team.js?v=team-slip-credits-1';
 import { renderMerchantSettings } from './merchant-settings.js?v=pr-archived-roster';

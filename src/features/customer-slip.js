@@ -1,5 +1,5 @@
 import { bindSlipImage } from './slip-image-picker.js';
-import { checkThunderSlip, thunderStatus } from './thunder-slip.js?v=manual-slip-review';
+import { checkThunderSlip, thunderStatus } from './thunder-slip.js?v=slip-service-status';
 
 export function prepareSlipAttachment(client, draft, sendPayment, onComplete) {
   const section = document.getElementById('bookingSlip');
@@ -83,7 +83,10 @@ export function prepareSlipAttachment(client, draft, sendPayment, onComplete) {
       const saved = await sendPayment(image);
       status.textContent = 'ส่งสลิปแล้ว · กำลังตรวจสลิป…';
       try {
-        close(thunderStatus(await checkThunderSlip(client, saved.id, payload.p_phone)), saved);
+        const result = await checkThunderSlip(client,saved.id,payload.p_phone);
+        const message = result.state.startsWith('verification_') && result.state !== 'verification_save_unavailable'
+          ? 'ส่งสลิปแล้ว · รอแอดมินตรวจ' : thunderStatus(result);
+        close(message,saved);
       } catch {
         close('ส่งสลิปแล้ว · รอแอดมินตรวจ', saved);
       }

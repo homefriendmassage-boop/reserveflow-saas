@@ -1,3 +1,4 @@
+import { thunderStatus, verifyThunderSlip } from './thunder-slip.js?v=slip-service-status';
 import { bindSlipImage } from './slip-image-picker.js';
 import { promptPayPayload } from './promptpay.js?v=team-slip-credits-1';
 
@@ -492,8 +493,7 @@ export function renderPlatformTools(client, createShop) {
           image.classList.remove('hidden');
         },feedback),image,
         button('ตรวจสลิปแพ็กเกจ',async()=>{
-          const {data,error}=await client.functions.invoke('thunder-verify-slip',{body:{package_order_id:order.id}});
-          if (error) throw error;
+          const data = await verifyThunderSlip(client,{package_order_id:order.id});
           if (data.state==='package_match') {
             reference.value=data.reference;
             feedback.textContent='ระบบตรวจยอดและผู้รับตรงแล้ว ตรวจรายการก่อนกดอนุมัติ';
@@ -503,7 +503,7 @@ export function renderPlatformTools(client, createShop) {
               amount_review:'ยอดสลิปไม่ตรงกับยอดแพ็กเกจ',
               receiver_review:'ยอดตรง แต่ยังต้องตรวจผู้รับหรือเวลาโอน',
               qr_unreadable:'อ่าน QR ไม่ได้ กรุณาตรวจจากรูปสลิป'
-            })[data.state] || 'ระบบยังตรวจรายการนี้ไม่ได้';
+            })[data.state] || thunderStatus(data);
           }
         },feedback),field('เลขอ้างอิงที่ตรวจสอบแล้ว',reference),
         button('อนุมัติและต่ออายุ',async()=>{

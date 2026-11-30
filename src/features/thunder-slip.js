@@ -1,9 +1,17 @@
-export async function checkThunderSlip(client, bookingId, phone) {
-  const { data, error } = await client.functions.invoke('thunder-verify-slip', {
-    body: { booking_id: bookingId, ...(phone ? { phone } : {}) }
-  });
-  if (error) throw error;
-  return data;
+export async function verifyThunderSlip(client, body) {
+  const { data, error } = await client.functions.invoke('thunder-verify-slip',{body});
+  if (!error && typeof data?.state === 'string') return data;
+  switch (error?.context?.status) {
+    case 401: return {state:body.phone ? 'verification_unavailable' : 'verification_sign_in'};
+    case 403: return {state:'verification_forbidden'};
+    case 404: return {state:'verification_not_deployed'};
+    case 429: return {state:'thunder_limit'};
+    default: return {state:'verification_unavailable'};
+  }
+}
+
+export function checkThunderSlip(client, bookingId, phone) {
+  return verifyThunderSlip(client,{booking_id:bookingId,...(phone ? {phone} : {})});
 }
 
 export function thunderStatus(result) {
@@ -12,6 +20,10 @@ export function thunderStatus(result) {
     ? ' · ยอดในสลิป ' + new Intl.NumberFormat('th-TH', { style: 'currency', currency: 'THB' }).format(amount)
     : '';
   const messages = {
+    verification_sign_in: 'เซสชันหลังบ้านหมดอายุ · เข้าสู่ระบบอีกครั้งก่อนตรวจสลิป',
+    verification_forbidden: 'บัญชีนี้ไม่มีสิทธิ์ตรวจสลิปรายการนี้',
+    verification_not_deployed: 'ระบบยังไม่พบฟังก์ชันตรวจสลิป · ติดต่อผู้ดูแล',
+    verification_unavailable: 'ติดต่อระบบตรวจสลิปไม่สำเร็จ · กรุณาลองใหม่',
     confirmed: 'ตรวจผ่านและยืนยันการจองแล้ว',
     amount_review: 'ระบบพบรายการโอน แต่ยอดไม่ตรง · รอแอดมินยืนยัน',
     receiver_review: 'สลิปไม่ผ่าน · ยืนยันชื่อผู้รับ เลขบัญชี หรือเวลาโอนไม่ได้',
@@ -68,7 +80,7 @@ export function addThunderCheck(container, client, bookingId, initial, refresh) 
       }
       if (['confirmed','amount_review'].includes(result?.state) && initial.verification_state !== result.state) await refresh();
     } catch {
-      feedback.textContent = 'ตรวจสลิปไม่ได้ กรุณาลองตรวจใหม่';
+      feedback.textContent = thunderStatus({state:'verification_unavailable'});
     } finally {
       button.disabled = false;
     }
