@@ -9,17 +9,21 @@ const showQr = get('passShowQr');
 const refresh = get('passRefresh');
 const qr = get('passQr');
 const lineStatus = get('passLineStatus');
+const line = get('passLine');
+const lineCode = get('passLineCode');
+const lineChat = get('passLineChat');
 const feedback = get('passFeedback');
 const client = window.supabase.createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
   auth: { persistSession: false, detectSessionInUrl: false, autoRefreshToken: false }
 });
 
-async function copy(value) {
+async function copy(value, input) {
   try {
     await navigator.clipboard.writeText(value);
     feedback.textContent = 'คัดลอกแล้ว';
   } catch {
-    feedback.textContent = 'คัดลอกลิงก์จากแถบที่อยู่ได้เลย';
+    input?.select();
+    feedback.textContent = input ? 'เลือกข้อความไว้แล้ว กรุณาคัดลอกและส่งให้ LINE OA ของร้าน' : 'คัดลอกลิงก์จากแถบที่อยู่ได้เลย';
   }
 }
 
@@ -74,6 +78,16 @@ async function load() {
     };
     get('passCouponStatus').textContent = couponStatus[data.gift_coupon_status] || '';
     renderCounterPayment(client,get('counterPayment'),payment,token,load);
+    const canLink = passTokenPattern.test(data.line_code || '');
+    line.classList.toggle('hidden',!canLink);
+    lineCode.value = canLink ? 'บัตร ' + data.line_code : '';
+    const basicId = data.line_friend_id || payment?.line_friend_id;
+    const canOpenChat = canLink && /^@[A-Za-z0-9._-]{1,49}$/.test(basicId || '');
+    lineChat.classList.toggle('hidden',!canOpenChat);
+    if (canOpenChat) {
+      lineChat.href = 'https://line.me/R/oaMessage/' + encodeURIComponent(basicId) + '/?' + encodeURIComponent(lineCode.value);
+    } else lineChat.removeAttribute('href');
+
     const deliveryStatus = {
       accepted: 'LINE รับข้อความแล้ว · เปิดแชตกับ LINE OA ของร้านเพื่อดูบัตร',
       queued: 'เชื่อม LINE แล้ว · กำลังรอส่งบัตร',
@@ -83,7 +97,7 @@ async function load() {
       ? (['confirmed','checked_in','completed'].includes(data.status)
         ? 'เชื่อม LINE แล้ว · โปรดตรวจข้อความยืนยันในแชตกับ LINE OA ของร้าน'
         : 'เชื่อม LINE แล้ว · ระบบจะแจ้งสถานะทางแชตของร้าน')
-      : data.line_code ? 'รายการนี้ยังไม่ได้เชื่อม LINE หากต้องการให้ร้านตรวจสอบ กรุณาเปิดบัตรนี้ให้ร้านดู'
+      : canLink ? 'เชื่อมบัตรกับ LINE เพื่อรับ Flex รอตรวจสอบหรือยืนยันการจอง'
         : !data.expired && ['pending_payment','pending_confirm','slip_review','confirmed'].includes(data.status)
           ? 'ร้านยังไม่เปิดรับบัตรผ่าน LINE คุณเปิดบัตรจากหน้านี้ได้' : '');
 
@@ -96,6 +110,7 @@ async function load() {
 }
 
 get('passCopyLink').onclick = () => copy(location.href);
+get('passCopyCode').onclick = () => { if (lineCode.value) void copy(lineCode.value,lineCode); };
 refresh.onclick = load;
 document.addEventListener('visibilitychange', () => {
   if (!document.hidden && passTokenPattern.test(token) && !refresh.disabled) void load();

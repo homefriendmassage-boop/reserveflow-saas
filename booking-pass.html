@@ -8,7 +8,7 @@
   <link rel="stylesheet" href="./assets/css/app.css?v=pass-review-1">
   <script defer src="./assets/vendor/supabase-js/supabase.js"></script>
   <script defer src="./assets/vendor/qrcodejs/qrcode.min.js"></script>
-  <script type="module" src="./src/features/customer-booking-pass.js?v=slip-recipient-policy"></script>
+  <script type="module" src="./src/features/customer-booking-pass.js?v=link-line-receipt"></script>
 </head>
 <body>
 <main class="booking-pass-page">
@@ -32,6 +32,15 @@
       <section id="counterPayment" class="merchant-settings-panel hidden"></section>
       <p id="passCouponStatus" role="status"></p>
       <p id="passLineStatus" role="status"></p>
+      <section id="passLine" class="merchant-settings-panel hidden">
+        <p class="sub">ส่งรหัสบัตรในแชตส่วนตัวกับ LINE OA ของร้านเพื่อรับข้อความสถานะการจอง</p>
+        <label class="field" for="passLineCode">ข้อความเชื่อมบัตร LINE</label>
+        <input id="passLineCode" readonly>
+        <div class="inline-actions">
+          <button id="passCopyCode" type="button" class="btn soft">คัดลอกข้อความ</button>
+          <a id="passLineChat" class="btn primary hidden">เปิดแชต LINE ร้าน</a>
+        </div>
+      </section>
       <p id="passFeedback" role="status"></p>
     </div>
   </article>
