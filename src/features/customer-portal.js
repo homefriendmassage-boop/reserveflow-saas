@@ -256,7 +256,8 @@ async function start() {
   const client = window.supabase.createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
     auth: { persistSession: false, detectSessionInUrl: false, autoRefreshToken: false }
   });
-  const liffConfig = Promise.resolve(client.rpc('shop_booking_liff',{p_shop_slug:shopSlug})).catch(() => ({data:null}));
+  const liffConfig = Promise.resolve(client.rpc('shop_booking_liff',{p_shop_slug:shopSlug}))
+    .catch(error => ({data:null,error}));
   const lineSession = checkLineMerchant ? liffConfig.then(({data}) => initBookingLiff(data,throughLiff)) : Promise.resolve(null);
   const lineLogin = document.getElementById('bookingLineLogin');
   const lineReturnUrl = new URL('./book.html',location.href);
@@ -292,6 +293,15 @@ async function start() {
       return {slug:lineAccess?.slug,platform:browserAccess?.platform};
     }, merchantStorageKey);
   }
+  const [{data,error},{data:liffId,error:liffConfigError}] = await Promise.all([
+    client.rpc('booking_catalog',{p_shop_slug:shopSlug}),liffConfig
+  ]);
+  if (error) throw error;
+  if (!data?.categories.length) {
+    status.textContent = 'ร้านนี้ยังไม่เปิดรับจองผ่านหน้าเว็บ หรือเปิดจากลิงก์ร้านไม่ถูกต้อง';
+    return;
+  }
+  const useLiffBooking = throughLiff && Boolean(liffId);
   const lineAction = document.getElementById('bookingLineAction');
 
   function showLineAction(url,text,message) {
@@ -302,8 +312,8 @@ async function start() {
   }
 
   async function requireLineFriendship() {
-    const {data:liffId} = await liffConfig;
-    if (!throughLiff) {
+    if (liffConfigError) throw new Error('BOOKING_LINE_UNAVAILABLE');
+    if (!useLiffBooking) {
       if (!liffId) return true;
       showLineAction('https://liff.line.me/' + liffId,'จองผ่าน LINE','เปิดหน้าจองผ่าน LINE เพื่อรับข้อความและบัตรจองในแชตของร้าน');
       return false;
@@ -322,9 +332,13 @@ async function start() {
     } else submitStatus.textContent = 'เพิ่มเพื่อน LINE OA ของร้าน แล้วกลับมากดแสดงช่องทางชำระเงินอีกครั้ง';
     return false;
   }
-  if (throughLiff) {
+  if (throughLiff && liffConfigError) {
+    status.textContent = 'โหลดการตั้งค่า LINE ของร้านไม่ได้ กรุณาลองเปิดหน้าจองอีกครั้ง';
+    return;
+  }
+  if (useLiffBooking) {
     status.textContent = 'กำลังเชื่อมต่อ LINE…';
-    const [{data:liffId},liff] = await Promise.all([liffConfig,lineSession]);
+    const liff = await lineSession;
     if (!liff?.isLoggedIn() || !liff.getIDToken() || !liff.getAccessToken()) {
       if (liffId) {
         lineLogin.href = 'https://liff.line.me/' + liffId;
@@ -343,13 +357,6 @@ async function start() {
       return;
     }
   }
-  const { data, error } = await client.rpc('booking_catalog', { p_shop_slug: shopSlug });
-  if (error) throw error;
-  if (!data?.categories.length) {
-    status.textContent = 'ร้านนี้ยังไม่เปิดรับจองผ่านหน้าเว็บ';
-    return;
-  }
-
   categories = data.categories;
   const dataCatalogTimezone = data.timezone;
   const draftKey = 'reserveflow.payment.v1:' + shopSlug;
@@ -802,7 +809,7 @@ async function start() {
     submitStatus.textContent = 'รอแนบสลิปเพื่อส่งคำขอจอง';
     prepareSlipAttachment(client, draft, async image => {
       const payment = { p_request:draft.payload,p_amount:Number(draft.booking.amount),p_image:image };
-      if (throughLiff) return submitLiffPayment(client,await lineSession,payment);
+      if (useLiffBooking) return submitLiffPayment(client,await lineSession,payment);
       const { data, error } = await client.rpc('submit_customer_payment',payment);
       if (error) throw error;
       return data;
@@ -850,7 +857,7 @@ async function start() {
       savedDraft = null;
     }
   } catch {}
-  if (savedDraft && (throughLiff || !(await liffConfig).data)) openPayment(savedDraft);
+  if (savedDraft && !liffConfigError && (useLiffBooking || !liffId)) openPayment(savedDraft);
   else void loadFloor();
   void refreshOffers();
 
